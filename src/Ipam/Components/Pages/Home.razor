@@ -12,102 +12,53 @@
     <div class="alert">@error</div>
 }
 
-<h2>Add device manually</h2>
-<form class="inline" @onsubmit:preventDefault="true" @onsubmit="AddDevice">
-    <input type="text" @bind="newMac" placeholder="MAC (required, e.g. AA:BB:CC:DD:EE:FF)" />
-    <input type="text" @bind="newName" placeholder="Name (optional)" />
-    <input type="text" @bind="newIp" placeholder="IP (optional)" />
-    <button class="btn primary" type="submit">Add device</button>
-</form>
-
-<h2>Unnamed discovered devices</h2>
-@if (model == null)
+@if (model != null && (model.UnnamedDevices.Count > 0 || model.UnclaimedIps.Count > 0))
 {
-    <p class="muted">Loading…</p>
-}
-else if (model.UnnamedDevices.Count == 0)
-{
-    <p class="muted">None — every discovered device has been named.</p>
-}
-else
-{
-    <table class="table">
-        <thead>
-            <tr>
-                <SortTh Column="name" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">Assign name</SortTh>
-                <SortTh Column="mac" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">MAC</SortTh>
-                <SortTh Column="vendor" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">Vendor</SortTh>
-                <SortTh Column="ips" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">IP addresses</SortTh>
-                <SortTh Column="lastseen" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">Last seen</SortTh>
-                <th></th>
-            </tr>
-        </thead>
-        <tbody>
-        @foreach (var d in unnamedSort.Apply(model.UnnamedDevices))
+    <h2>Discovered</h2>
+    <div class="cards">
+        @foreach (var d in model.UnnamedDevices.OrderByDescending(d => d.LastSeenAt))
         {
-            <tr>
-                <td>
-                    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => Rename(d.Id)">
-                        <input type="text" @bind="rename[d.Id]" placeholder="name this device" />
-                        <button class="btn small primary" type="submit">Save</button>
-                    </form>
-                </td>
-                <td><code>@d.Mac</code></td>
-                <td>@(d.Vendor ?? "—")</td>
-                <td>@IpChips(d)</td>
-                <td>@Fmt(d.LastSeenAt)</td>
-                <td>
+            <div class="card discovered">
+                <div class="card-title">Unnamed device</div>
+                <div class="card-cidr"><code>@d.Mac</code>@(d.Vendor != null ? " · " + d.Vendor : "")</div>
+                <div class="card-chips">@IpChips(d)</div>
+                <div class="muted card-sub">last seen @Fmt(d.LastSeenAt)</div>
+                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => Rename(d.Id)">
+                    <input type="text" @bind="rename[d.Id]" placeholder="name this device" />
+                    <button class="btn small primary" type="submit">Save</button>
+                </form>
+                <div class="card-actions">
                     <a class="btn small" href="/device/@d.Id">Edit</a>
                     <button class="btn small" @onclick="() => Hide(d.Id)">Hide</button>
-                </td>
-            </tr>
+                </div>
+            </div>
         }
-        </tbody>
-    </table>
-}
-
-<h2>Discovered online IPs (not assigned to any device)</h2>
-@if (model == null) { }
-else if (model.UnclaimedIps.Count == 0)
-{
-    <p class="muted">None right now — ping discovery found no unclaimed online IPs in the configured subnets.</p>
-}
-else
-{
-    <table class="table">
-        <thead><tr>
-            <SortTh Column="ip" ActiveColumn="@unclaimedSort.Column" Desc="@unclaimedSort.Descending" OnSort="c => unclaimedSort.Toggle(c)">IP</SortTh>
-            <th>Create new device</th><th>…or assign to existing</th><th></th>
-        </tr></thead>
-        <tbody>
-        @foreach (var ip in unclaimedSort.Apply(model.UnclaimedIps))
+        @foreach (var ip in model.UnclaimedIps.OrderBy(IpNet.ToUint))
         {
-            <tr>
-                <td><code>@ip</code></td>
-                <td>
-                    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(ip)">
-                        <input type="text" @bind="claimMac[ip]" placeholder="MAC (required)" />
-                        <input type="text" @bind="claimName[ip]" placeholder="Name (optional)" />
-                        <button class="btn small primary" type="submit">Create device</button>
-                    </form>
-                </td>
-                <td>
-                    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(ip)">
-                        <select @bind="claimDev[ip]">
-                            <option value="0">— choose device —</option>
-                            @foreach (var d in model.Devices)
-                            {
-                                <option value="@d.Id">@(string.IsNullOrWhiteSpace(d.Name) ? d.Mac : d.Name)</option>
-                            }
-                        </select>
-                        <button class="btn small" type="submit">Assign IP</button>
-                    </form>
-                </td>
-                <td><button class="btn small" @onclick="() => HideIp(ip)">Hide</button></td>
-            </tr>
+            <div class="card discovered">
+                <div class="card-title"><code>@ip</code></div>
+                <div class="card-cidr">online — not assigned to any device</div>
+                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(ip)">
+                    <input type="text" @bind="claimMac[ip]" placeholder="MAC (required)" />
+                    <input type="text" @bind="claimName[ip]" placeholder="Name (optional)" />
+                    <button class="btn small primary" type="submit">Create device</button>
+                </form>
+                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(ip)">
+                    <select @bind="claimDev[ip]">
+                        <option value="0">— assign to device —</option>
+                        @foreach (var d in model.Devices)
+                        {
+                            <option value="@d.Id">@(string.IsNullOrWhiteSpace(d.Name) ? d.Mac : d.Name)</option>
+                        }
+                    </select>
+                    <button class="btn small" type="submit">Assign IP</button>
+                </form>
+                <div class="card-actions">
+                    <button class="btn small" @onclick="() => HideIp(ip)">Hide</button>
+                </div>
+            </div>
         }
-        </tbody>
-    </table>
+    </div>
 }
 @if (model != null && model.HiddenUnclaimedIps.Count > 0)
 {
@@ -194,10 +145,29 @@ else
     </table>
 }
 
+<button class="fab" title="Add device manually" @onclick="() => showAdd = true"><i class="bx bx-plus"></i></button>
+
+@if (showAdd)
+{
+    <div class="modal-overlay" @onclick="() => showAdd = false">
+        <div class="modal" @onclick:stopPropagation="true">
+            <h2>Add device manually</h2>
+            <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="AddDevice">
+                <input type="text" @bind="newMac" placeholder="MAC (required, e.g. AA:BB:CC:DD:EE:FF)" />
+                <input type="text" @bind="newName" placeholder="Name (optional)" />
+                <input type="text" @bind="newIp" placeholder="IP (optional)" />
+                <div class="card-actions">
+                    <button class="btn primary" type="submit">Add device</button>
+                    <button class="btn" type="button" @onclick="() => showAdd = false">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
 @code {
     private DashboardModel? model;
-    private readonly TableSort<DeviceDto> unnamedSort = DeviceSort.Create("lastseen", descending: true);
-    private readonly TableSort<string> unclaimedSort = new("ip", _ => ip => IpNet.ToUint(ip));
+    private bool showAdd;
     private readonly TableSort<DeviceDto> devicesSort = DeviceSort.Create("name");
     private Dictionary<int, string> rename = new();
     private Dictionary<string, string> claimMac = new();
@@ -235,6 +205,7 @@ else
             error = null;
             await Devices.CreateDeviceAsync(newMac, newName, newIp);
             newMac = newName = newIp = "";
+            showAdd = false;
             await Load();
         }
         catch (Exception ex) { error = ex.Message; }

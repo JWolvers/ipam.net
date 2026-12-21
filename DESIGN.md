@@ -39,7 +39,8 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 
 | # | Requirement (from user) | Implementation | Status |
 |---|---|---|---|
-| 1 | Dashboard: unnamed discovered devices at top | `Home.razor` "Unnamed discovered devices" with inline rename | done |
+| 1 | Dashboard: unnamed discovered devices at top | `Home.razor` "Discovered" section: unnamed devices + unclaimed online IPs shown as cards, only rendered when discoveries exist; inline rename / claim forms + Hide on each card | done |
+| 1b | Dashboard: manual add-device not always visible | Floating action button (bottom-right, `bx-plus`) opens a modal popup with the add-device form | done |
 | 2 | Dashboard: card per subnet with stats (online count etc.), click → subnet page | `Home.razor` subnet cards → `/subnet/{id}` (`SubnetDetails.razor`) | done |
 | 3 | Dashboard: list of all devices (devices can be in multiple subnets) | `Home.razor` "Devices" table; membership computed per subnet | done |
 | 3b | Sidebar menu: icons on every entry; subnet pages listed under Dashboard; Recycle bin + Configuration pinned to the bottom | `NavMenu.razor` (Boxicons v2.1.4 `<i class="bx …">` icons, self-hosted in `wwwroot/vendor/boxicons/`; `nav` + `nav-bottom` sections; `DeviceService.GetSubnetsAsync`) | done |
