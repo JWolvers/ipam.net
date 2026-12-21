@@ -1,4 +1,4 @@
-# IPAM — Design Document & Requirements Traceability
+# IPAM.NET — Design Document & Requirements Traceability
 
 A self-hosted web app that tracks which IP addresses are assigned to which device,
 with automatic network discovery and port scanning.

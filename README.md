@@ -1,4 +1,4 @@
-# IPAM — IP address & device tracker
+# IPAM.NET — IP address & device tracker
 
 A tool for keeping track of devices on my home network — which IP addresses are assigned
 to which device, what's online, and what each thing is. Might also work for small businesses.
@@ -23,7 +23,7 @@ DHCP vs. static IP, and the admin password, then shows a summary to confirm.
 (Non-interactive use via env vars also works: `CT_ID=120 ADMIN_PASSWORD=secret CT_STATIC_IP=192.168.1.50/24 CT_GW=192.168.1.1 bash -c "..."`.)
 
 This creates an **unprivileged** Debian LXC with a bridged NIC on `vmbr0` — the container's own
-ARP table sees the LAN, so MAC auto-discovery works — and installs IPAM as a systemd service from the
+ARP table sees the LAN, so MAC auto-discovery works — and installs IPAM.NET as a systemd service from the
 latest GitHub release binary (`proxmox/install-ipam.sh`). No Docker, no capabilities.
 
 Inside the container afterwards, update the OS packages **and** the app anytime:
@@ -126,7 +126,7 @@ Each scan reconciles automatically:
 - an offline device that ends up with **no IP addresses left** is moved to the **recycle bin**
   automatically (manually added devices without any IP are never auto-removed).
 
-## Multi-site (connect several IPAM instances)
+## Multi-site (connect several IPAM.NET instances)
 
 Run one instance per site/location and connect them peer-to-peer — **no master/slave**, any number
 of sites (2, 3, …). Each site keeps its own subnets, devices and IPs and scans its own network;
