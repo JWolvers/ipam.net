@@ -1,0 +1,111 @@
+@page "/ssh/{IpId:int}"
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject DeviceService Devices
+@implements IDisposable
+
+<PageTitle>SSH terminal</PageTitle>
+
+@if (target == null)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <h1>SSH — @target.IpAddress:@target.Port</h1>
+    <p>
+        <a class="btn small" href="/device/@target.DeviceMac">Back to device</a>
+        @if (connected)
+        {
+            <button class="btn small" @onclick="Disconnect">Disconnect</button>
+        }
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <span class="badge offline">@error</span>
+        }
+    </p>
+
+    @if (!connected)
+    {
+        <form class="card-form" style="max-width:460px;" @onsubmit:preventDefault="true" @onsubmit="Connect">
+            <input type="text" @bind="username" placeholder="username (required)" />
+            <input type="password" @bind="password" placeholder="password" />
+            <textarea @bind="privateKey" placeholder="private key (PEM/OpenSSH, optional — used instead of password when set)" rows="4" style="width:100%; font-family:monospace; font-size:12px;"></textarea>
+            <label><input type="checkbox" @bind="remember" /> remember me on this browser</label>
+            <div><button class="btn primary" type="submit">Connect</button></div>
+        </form>
+        <p class="muted">Credentials are sent to the server only for this live session (in-memory, never stored) and "remember me" keeps them in this browser's localStorage only (key <code>ipam.ssh.@IpId</code>).</p>
+    }
+
+    <div id="ssh-term" style="width:100%; height:70vh; background:#000; border:1px solid var(--border); border-radius:8px; padding:4px;"></div>
+}
+
+@code {
+    [Parameter] public int IpId { get; set; }
+
+    private ConsoleTarget? target;
+    private string username = "";
+    private string password = "";
+    private string privateKey = "";
+    private bool remember;
+    private bool connected;
+    private string? error;
+    private string StoreKey => "ipam.ssh." + IpId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        target = await Devices.GetConsoleTargetAsync(IpId, "ssh");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || target == null) return;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", StoreKey);
+            if (!string.IsNullOrEmpty(saved))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(saved);
+                username = doc.RootElement.TryGetProperty("username", out var u) ? u.GetString() ?? "" : "";
+                password = doc.RootElement.TryGetProperty("password", out var p) ? p.GetString() ?? "" : "";
+                privateKey = doc.RootElement.TryGetProperty("privateKey", out var k) ? k.GetString() ?? "" : "";
+                remember = true;
+                StateHasChanged();
+            }
+        }
+        catch { }
+    }
+
+    private async Task Connect()
+    {
+        try
+        {
+            error = null;
+            if (remember)
+                await JS.InvokeVoidAsync("localStorage.setItem", StoreKey,
+                    System.Text.Json.JsonSerializer.Serialize(new { username, password, privateKey }));
+            else
+                await JS.InvokeVoidAsync("localStorage.removeItem", StoreKey);
+            var module = await JS.InvokeAsync<IJSObjectReference>("import", "./ssh-console.js");
+            var wsUrl = Nav.BaseUri.Replace("http://", "ws://").Replace("https://", "wss://") + "ws/ssh?ipId=" + IpId;
+            var term = await module.InvokeAsync<IJSObjectReference>("connect", "ssh-term", wsUrl,
+                new { username, password, privateKey, cols = 100, rows = 30 });
+            connected = true;
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Disconnect()
+    {
+        try
+        {
+            var module = await JS.InvokeAsync<IJSObjectReference>("import", "./ssh-console.js");
+            await module.InvokeVoidAsync("disconnect");
+        }
+        catch { }
+        connected = false;
+        StateHasChanged();
+    }
+
+    public void Dispose() { }
+}

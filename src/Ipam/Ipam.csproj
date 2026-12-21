@@ -12,6 +12,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
     <!-- Pinned to a patched release (transitive 2.1.11 has GHSA-2m69-gcr7-jv3q) -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <!-- Server-side SSH for the /ws/ssh bridge; credentials are supplied by the browser per session and never persisted -->
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
   <ItemGroup>

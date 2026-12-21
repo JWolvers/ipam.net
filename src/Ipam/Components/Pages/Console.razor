@@ -1,0 +1,93 @@
+@page "/console/{IpId:int}"
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject DeviceService Devices
+
+<PageTitle>VNC console</PageTitle>
+
+@if (target == null)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <h1>VNC console — @target.IpAddress:@target.Port</h1>
+    <p>
+        <a class="btn small" href="/device/@target.DeviceMac">Back to device</a>
+        @if (connected)
+        {
+            <button class="btn small" @onclick="Reconnect">Reconnect</button>
+        }
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <span class="badge offline">@error</span>
+        }
+    </p>
+
+    @if (!connected)
+    {
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="Connect">
+            <input type="password" @bind="password" placeholder="VNC password (only if the server requires one)" style="width:280px;" />
+            <label><input type="checkbox" @bind="remember" /> remember me on this browser</label>
+            <button class="btn primary" type="submit">Connect</button>
+        </form>
+        <p class="muted">The password is used only inside your browser for the RFB handshake — never sent to or stored by this server. "Remember me" keeps it in this browser's localStorage only (key <code>ipam.vnc.@IpId</code>).</p>
+        <p class="muted">Your browser connects through this server's <code>/ws/vnc</code> WebSocket bridge, which pipes raw bytes to <code>@target.IpAddress:@target.Port</code>. The bridge only allows IPs of known devices.</p>
+    }
+
+    <div id="vnc-screen" style="width:100%; height:75vh; background:#000; border:1px solid var(--border); border-radius:8px;"></div>
+}
+
+@code {
+    [Parameter] public int IpId { get; set; }
+
+    private ConsoleTarget? target;
+    private string password = "";
+    private bool remember;
+    private bool connected;
+    private string? error;
+    private string StoreKey => "ipam.vnc." + IpId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        target = await Devices.GetConsoleTargetAsync(IpId, "vnc");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || target == null) return;
+        // prefill from this browser's localStorage (never from the server)
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", StoreKey);
+            if (!string.IsNullOrEmpty(saved)) { password = saved; remember = true; StateHasChanged(); }
+        }
+        catch { }
+    }
+
+    private async Task Connect()
+    {
+        try
+        {
+            error = null;
+            if (remember)
+                await JS.InvokeVoidAsync("localStorage.setItem", StoreKey, password);
+            else
+                await JS.InvokeVoidAsync("localStorage.removeItem", StoreKey);
+            var module = await JS.InvokeAsync<IJSObjectReference>("import", "./vnc-console.js");
+            // server-side WebSocket->TCP bridge; wss when the page is served over https
+            var wsUrl = Nav.BaseUri.Replace("http://", "ws://").Replace("https://", "wss://") + "ws/vnc?ipId=" + IpId;
+            await module.InvokeVoidAsync("connect", "vnc-screen", wsUrl, password);
+            connected = true;
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Reconnect()
+    {
+        connected = false;
+        error = null;
+        StateHasChanged();
+        await Connect();
+    }
+}

@@ -15,5 +15,6 @@ terms are honored and remain in effect for those components:
 | SQLite | embedded via SQLitePCLRaw | Public domain (https://sqlite.org/copyright.html) |
 | IEEE OUI registry (oui.csv.gz) | `src/Ipam/Resources/oui.csv.gz` | IEEE Registration Authority data, https://standards-oui.ieee.org — used with attribution; not a software license |
 | Boxicons v2.1.4 | `src/Ipam/wwwroot/vendor/boxicons/` (unmodified, self-hosted) | CSS/JS MIT, icon font SIL OFL-1.1, icons CC BY-4.0 — © Aniket Suvarna — see `vendor/boxicons/LICENSE.txt` |
-
-(noVNC was bundled until v1.0.0-beta.21 and removed with the VNC feature in beta.22.)
+| noVNC (v1.x, https://novnc.com) | `src/Ipam/wwwroot/vendor/novnc/` incl. bundled pako (unmodified, self-hosted) | MPL-2.0 — see `vendor/novnc/LICENSE` and `vendor/novnc/AUTHORS`; pako is MIT (`vendor/novnc/vendor/pako/LICENSE`). MPL-2.0 §3.3 is compatible with AGPL-3.0-or-later |
+| xterm.js 5.5.0 + addon-fit 0.10.0 (@xterm/xterm, https://xtermjs.org) | `src/Ipam/wwwroot/vendor/xterm/` (unmodified, self-hosted from jsDelivr) | MIT — see `vendor/xterm/xterm.LICENSE.txt` |
+| SSH.NET 2026.0.1 (Renci.SshNet) | NuGet package | MIT — https://github.com/sshnet/SSH.NET/blob/develop/LICENSE |

@@ -17,8 +17,9 @@ with automatic network discovery and port scanning.
 
 ## License
 
-AGPL-3.0-or-later (LICENSE), dependencies honored via NOTICE: Boxicons (vendored, OFL-1.1). noVNC was removed with the VNC feature (beta.22);
-AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attribution),
+AGPL-3.0-or-later (LICENSE), dependencies honored via NOTICE: Boxicons (vendored, OFL-1.1),
+noVNC (vendored, MPL-2.0 — AGPL per MPL-2.0 §3.3, license/author files kept in-tree),
+xterm.js + addon-fit (vendored, MIT), SSH.NET (NuGet, MIT), IEEE OUI data (attribution),
 .NET/EF Core/SQLitePCLRaw (MIT/Apache-2.0), SQLite (public domain).
 
 ## Data model
@@ -35,7 +36,7 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
   `OwnerDeleted` (denormalized for the partial unique index), LastSeenAt,
   `OpenPorts` (comma-separated). (VncPassword/VncPort/Thumbnail/ThumbnailAt columns existed
   until beta.21 and are dropped by a startup migration in beta.22.)
-- `AppSetting` — key/value store for `scan_ports`, `http_ports`.
+- `AppSetting` — key/value store for `scan_ports`, `http_ports`, `vnc_ports`, `ssh_ports`.
 - DB-level rule: partial unique index `DeviceIpAddresses(IpAddress) WHERE OwnerDeleted = 0`
   → an IP can never belong to two active devices, even under races.
 
@@ -65,12 +66,13 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 | 17 | Easy install without Docker | Proxmox LXC via `proxmox/ct-ipam.sh` (whiptail GUI), bare-metal via `install/install.sh`; release binaries on GitHub tags | done |
 | 18 | C# / Blazor | Blazor Server, .NET 10 | done |
 | 19 | Show manufacturer from MAC | Embedded IEEE OUI DB → `OuiLookupService`, shown in all device tables + device page | done |
-| 20 | VNC thumbnails of devices running a VNC server | Removed in beta.22 (storing a remote-control password on a passwordless web service is unsafe): `VncScreenshotService`, `Console.razor`, vendored noVNC, `/ws/vnc`, `/thumbnail/*`, `/api/vncinfo/*`, `/api/vnc/refresh/*`, `Device.VncPassword`, `DeviceIpAddress.VncPort/Thumbnail/ThumbnailAt`, `vnc_ports`/`vnc_default_password` settings and all UI are gone; DB columns dropped by startup migration | removed (beta.22) |
-| 21 | Live VNC console (noVNC) | Removed in beta.22 — see #20 | removed (beta.22) |
-| 22 | Per-device VNC password + default VNC password in config | Removed in beta.22 — no VNC passwords are stored anywhere anymore | removed (beta.22) |
+| 20 | VNC thumbnails of devices running a VNC server | Still removed (a server-side screenshot needs the VNC password on the server, which is unsafe on a passwordless web service): `VncScreenshotService`, `/thumbnail/*`, `/api/vncinfo/*`, `/api/vnc/refresh/*`, `VncPassword`/`Thumbnail`/`ThumbnailAt` columns are gone for good (dropped by a startup migration in beta.22) | removed (beta.22, stays removed) |
+| 21 | Live VNC console (noVNC) | Back in beta.24: `/console/{ipId}` with vendored noVNC, server-side `/ws/vnc?ipId=` WebSocket→TCP bridge that only pipes raw RFB bytes and only allows IPs of known non-deleted devices (VNC port = first open port in `vnc_ports`, fallback 5900). The VNC password is typed in the browser and used only there for the RFB handshake (`credentials` option of noVNC) | done (beta.24, bridge kept) |
+| 22 | Per-device VNC password + default VNC password in config | Never stored: no `VncPassword` column, no `vnc_default_password` setting. Password lives only in the browser; "remember me" saves it to that browser's localStorage (`ipam.vnc.<ipId>`) only | done (browser-only, beta.24) |
+| 33 | SSH terminal in the browser (xterm.js), no server-side credential storage | `/ssh/{ipId}` page with vendored xterm.js + fit addon; server-side `/ws/ssh?ipId=` bridge (SSH.NET 2026.0.1): the first WS message is JSON `{username,password,privateKey,cols,rows}` and is used **in-memory for that session only, never persisted**; later text messages `{"resize":{cols,rows}}` resize the pty; binary frames are terminal I/O. SSH port = first open port in `ssh_ports`, fallback 22. "Remember me" stores creds in the browser's localStorage only (`ipam.ssh.<ipId>`) | done (beta.24) |
 | 23 | Scan other common ports | `PortScanService` over configurable `scan_ports`; open ports stored per IP and shown as badges | done |
 | 24 | HTTP(S) button on devices hosting a web server | Web button (when an `http_ports` port is open) links directly to `http(s)://ip:httpPort`, always opened in a new tab (`target=_blank`); no iframe preview (removed — X-Frame-Options/CSP issues) | done |
-| 25 | Config settings for scan / HTTP ports | Config page inputs for `scan_ports`, `http_ports` (comma lists, ranges `5900-5905` allowed); `vnc_ports` removed with the VNC feature in beta.22 | done |
+| 25 | Config settings for scan / HTTP / VNC / SSH ports | Config page inputs for `scan_ports`, `http_ports`, `vnc_ports`, `ssh_ports` (comma lists, ranges `5900-5905` allowed) | done |
 | 26 | Auto IP/device updating on scan | `ApplyDiscoveredAsync` reconcile: new IP for a known MAC is added and the old IP removed when the device is reachable via another IP (any subnet); an IP now seen on a different MAC is taken from the old device even if it is offline; an offline device left with zero IPs is auto-moved to the recycle bin; offline devices otherwise keep their IPs; manual devices without IPs are never auto-recycled | done |
 | 27 | Multi-site, peer-to-peer (no master/slave, >2 sites) | `Site` table (one `IsLocal` row + peer rows with shared secret, status pending/confirmed); connect by URL (IPv4/IPv6) + secret, **confirmed on both sides** in the Configuration page; peer API `/api/peer/*` (request/accept/snapshot/edit fan-out) authed by `X-Ipam-Peer-Url`+`X-Ipam-Peer-Key`; each site keeps its own subnets/devices/IPs; UI merges snapshots: dashboard shows all devices (by MAC) + one subnet card per network labeled with all sites; subnet pages merged by network (`/subnet/n/{base64url(cidr)}`); edits fan out to all confirmed peers; IPs unique per site — each site has its own DB, so the local `IX_DeviceIpAddresses_Ip_Active` on `IpAddress` *is* the per-site rule (remote IPs are merged in memory, never stored locally); devices global by MAC; subnets/site settings are site-local | done |
 | 28 | A device can have multiple MAC addresses; IPs stay linked to the MAC, not the device; manual merge of MACs/devices into one device + split back; synced to all peer sites | `Device.GroupKey`: rows sharing a key form one device (`DeviceService.MapGroup`); `DeviceIpAddress.DeviceId` still points at the MAC row; `MergeByMacAsync`/`SplitByMacAsync` (group-wide name/hidden unify) fan out via `/api/peer/device/merge` + `/api/peer/device/split` (`PeerMerge`/`PeerSplit`, applied on every peer that knows the MACs); snapshots carry `Macs`+`GroupKey` per device so merged dashboards/subnet pages union groups across sites by shared MACs; UI: device page lists all MACs with per-MAC Split buttons + a searchable multi-select device picker for merging, MAC column shows all MACs, IP table shows the owning MAC; discovery reconcile (stale-IP removal, auto-recycle) is group-aware | done |
@@ -104,14 +106,19 @@ Peer key required (`X-Ipam-Peer-Url` + `X-Ipam-Peer-Key` headers, confirmed peer
 - `POST /api/peer/request`, `POST /api/peer/accept` (connection handshake/confirm)
 - `GET /api/peer/snapshot` (site name + subnets + devices/IPs for the merged UI)
 - `POST /api/peer/device/update|delete`, `POST /api/peer/device/ip/add|remove` (edit fan-out)
-- (VNC endpoints removed in beta.22.)
+- WebSocket bridges for the remote consoles (no admin cookie; restricted to IPs of known,
+  non-deleted devices, 404 otherwise, 400 without a WebSocket upgrade):
+  - `GET /ws/vnc?ipId={id}` — raw byte pipe to the device's detected VNC port; the VNC password
+    never reaches the server (client-side RFB handshake only),
+  - `GET /ws/ssh?ipId={id}` — first message must be JSON credentials, used in-memory for the
+    session only and never persisted; `{"resize":{cols,rows}}` text messages resize the pty.
 
 ## Configuration
 
 All runtime settings are stored in the DB (`AppSettings`) and edited on the Configuration page
 (`Config.razor`), applied live via `DeviceService.ApplyDbSettingsAsync`:
 `admin_password`, `admin_secret`, `poll_interval_seconds`, `online_window_seconds`,
-`site_name`, `site_url`, `scan_ports`, `http_ports`.
+`site_name`, `site_url`, `scan_ports`, `http_ports`, `vnc_ports`, `ssh_ports`.
 Env vars (`ADMIN_PASSWORD`, `ADMIN_SECRET`, `SITE_NAME`, `SITE_URL`, `POLL_INTERVAL_SECONDS`,
 `ONLINE_WINDOW_SECONDS`) only seed the DB on first run; `DATA_PATH` and `ASPNETCORE_URLS` are
 bootstrap-only (DB location / listen address). Admin API: `GET/POST /admin/api/settings`.

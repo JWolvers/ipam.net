@@ -29,7 +29,7 @@ public static class Ports
     }
 }
 
-public record PortLists(List<int> Scan, List<int> Http);
+public record PortLists(List<int> Scan, List<int> Vnc, List<int> Ssh, List<int> Http);
 
 /// <summary>TCP-connect port scanner used to find open ports (SSH, HTTP, RDP, ...) on devices.</summary>
 public class PortScanService

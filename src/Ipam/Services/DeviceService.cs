@@ -3,6 +3,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ipam.Services;
 
+/// <summary>Where to reach a device's console/terminal. Contains no credentials — those are entered in the browser.</summary>
+public record ConsoleTarget(int IpId, string IpAddress, int Port, int DeviceId, string DeviceMac);
+
 public class IpConflictException : Exception
 {
     public IpConflictException(string message) : base(message) { }
@@ -31,16 +34,24 @@ public class DeviceService
         string.IsNullOrWhiteSpace(d.Name) ? $"unnamed device {d.Mac}" : $"{d.Name} ({d.Mac})";
 
     public const string ScanPortsKey = "scan_ports";
+    public const string VncPortsKey = "vnc_ports";
+    public const string SshPortsKey = "ssh_ports";
     public const string HttpPortsKey = "http_ports";
     public const string DefaultScanPorts = "22,80,443,445,3389,5900-5905,8000,8080,8081,8443,8888";
+    public const string DefaultVncPorts = "5900-5905";
+    public const string DefaultSshPorts = "22";
     public const string DefaultHttpPorts = "80,443,8000,8080,8081,8443,8888";
 
     public async Task<PortLists> GetPortListsAsync()
     {
         var scan = await GetSettingAsync(ScanPortsKey);
+        var vnc = await GetSettingAsync(VncPortsKey);
+        var ssh = await GetSettingAsync(SshPortsKey);
         var http = await GetSettingAsync(HttpPortsKey);
         return new PortLists(
             Ports.Parse(string.IsNullOrWhiteSpace(scan) ? DefaultScanPorts : scan),
+            Ports.Parse(string.IsNullOrWhiteSpace(vnc) ? DefaultVncPorts : vnc),
+            Ports.Parse(string.IsNullOrWhiteSpace(ssh) ? DefaultSshPorts : ssh),
             Ports.Parse(string.IsNullOrWhiteSpace(http) ? DefaultHttpPorts : http));
     }
 
@@ -52,6 +63,8 @@ public class DeviceService
     private IpDto MapIp(DeviceIpAddress i, PortLists ports, string? mac = null)
     {
         var open = ParseOpenPorts(i.OpenPorts);
+        var vncPort = open.FirstOrDefault(p => ports.Vnc.Contains(p));
+        var sshPort = open.FirstOrDefault(p => ports.Ssh.Contains(p));
         var httpPort = open.FirstOrDefault(p => ports.Http.Contains(p));
         string? httpUrl = httpPort == 0 ? null : $"{(httpPort is 443 or 8443 ? "https" : "http")}://{i.IpAddress}:{httpPort}";
         return new IpDto(
@@ -59,7 +72,9 @@ public class DeviceService
             IsOnline(i.LastSeenAt),
             httpUrl,
             string.IsNullOrEmpty(i.OpenPorts) ? null : i.OpenPorts,
-            "", null, mac);
+            "", null, mac,
+            vncPort == 0 ? null : vncPort,
+            sshPort == 0 ? null : sshPort);
     }
 
     /// <summary>Groups MAC rows into logical devices: rows sharing a GroupKey are one device; ungrouped rows stand alone.</summary>
@@ -677,11 +692,15 @@ public class DeviceService
             {
                 var open = string.IsNullOrEmpty(i.OpenPorts) ? Array.Empty<int>()
                     : i.OpenPorts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(int.Parse).ToArray();
+                var vncPort = open.FirstOrDefault(p => ports.Vnc.Contains(p));
+                var sshPort = open.FirstOrDefault(p => ports.Ssh.Contains(p));
                 var httpPort = open.FirstOrDefault(p => ports.Http.Contains(p));
                 return new IpDto(i.Id, i.IpAddress, null, i.Network, Enum.Parse<IpSource>(i.Source),
                     DateTime.UtcNow, i.LastSeenAt, i.Online,
                     httpPort == 0 ? null : $"{(httpPort is 443 or 8443 ? "https" : "http")}://{i.IpAddress}:{httpPort}",
-                    i.OpenPorts, snap.SiteUrl, snap.SiteName, i.Mac ?? rd.Mac);
+                    i.OpenPorts, snap.SiteUrl, snap.SiteName, i.Mac ?? rd.Mac,
+                    vncPort == 0 ? null : vncPort,
+                    sshPort == 0 ? null : sshPort);
             }).ToList(),
             snap.SiteName,
             null,
@@ -752,6 +771,21 @@ public class DeviceService
             }
         }
         return result.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
+    }
+
+    /// <summary>Console/terminal target for an IP row: address + detected port. Never includes credentials.</summary>
+    public async Task<ConsoleTarget?> GetConsoleTargetAsync(int ipId, string kind)
+    {
+        var row = await _db.DeviceIpAddresses.AsNoTracking().Include(i => i.Device)
+            .FirstOrDefaultAsync(i => i.Id == ipId);
+        if (row == null || row.Device.IsDeleted) return null;
+        var ports = await GetPortListsAsync();
+        var open = ParseOpenPorts(row.OpenPorts);
+        var port = kind == "vnc"
+            ? open.FirstOrDefault(p => ports.Vnc.Contains(p))
+            : open.FirstOrDefault(p => ports.Ssh.Contains(p));
+        return new ConsoleTarget(row.Id, row.IpAddress,
+            port == 0 ? (kind == "vnc" ? 5900 : 22) : port, row.DeviceId, row.Device.Mac);
     }
 
     /// <summary>All subnets of all sites merged by network (for the nav menu). No counts.</summary>

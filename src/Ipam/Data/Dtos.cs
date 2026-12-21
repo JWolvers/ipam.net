@@ -13,7 +13,9 @@ public record IpDto(
     string? OpenPorts,
     string SiteBaseUrl = "",  // "" = local site; otherwise remote site base URL
     string? SiteName = null,  // display name of the site that owns this IP row (null = local)
-    string? Mac = null);      // MAC of the device row that owns this IP (IPs are linked to the MAC, not the merged device)
+    string? Mac = null,       // MAC of the device row that owns this IP (IPs are linked to the MAC, not the merged device)
+    int? VncPort = null,       // detected VNC port (console button only — credentials are never stored server-side)
+    int? SshPort = null);     // detected SSH port (terminal button only — credentials are never stored server-side)
 
 public record DeviceDto(
     int Id,

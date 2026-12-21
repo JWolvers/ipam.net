@@ -67,7 +67,8 @@ git tag v1.0.0-beta.1 && git push origin v1.0.0-beta.1 # marked as pre-release
 Licensed under **AGPL-3.0-or-later** (see [LICENSE](LICENSE), dependencies listed in
 [NOTICE](NOTICE)) — network use counts as distribution, so if you run a modified
 instance, you must offer the source. .NET/EF Core/SQLite are MIT/Apache-2.0/public domain.
-Vendored Boxicons v2.1.4 is OFL-1.1 (license kept in-tree).
+Vendored Boxicons v2.1.4 is OFL-1.1, noVNC is MPL-2.0, xterm.js is MIT, SSH.NET is MIT
+(licenses kept in-tree / listed in NOTICE).
 
 ## Features
 
@@ -84,11 +85,19 @@ Vendored Boxicons v2.1.4 is OFL-1.1 (license kept in-tree).
   - *Offline devices* — named, previously seen, currently unreachable.
   - *Hidden devices* — collapsed by default.
 - **Configuration** (`/config`, behind the admin password): add/remove subnets, port-scan
-  settings (scan/HTTP port lists), view settings, connected sites.
+  settings (scan/HTTP/VNC/SSH port lists), view settings, connected sites.
 - Devices are identified by **MAC address**; the manufacturer is looked up from the
   embedded IEEE OUI database (works offline).
 - **Port scanning**: every online device IP is TCP-scanned with a configurable port list.
   Ports from the HTTP(S) list get a **Web** button that opens the device's page in a new tab.
+- **Remote consoles** (buttons on device IPs with a detected VNC/SSH port):
+  - **VNC console** (`/console/{ipId}`, noVNC in the browser) through the server's `/ws/vnc`
+    WebSocket→TCP bridge, which only pipes raw RFB bytes,
+  - **SSH terminal** (`/ssh/{ipId}`, xterm.js) through the server's `/ws/ssh` bridge (SSH.NET).
+  Credentials (VNC password, SSH username + password or private key) are **never stored on the
+  server**: the VNC password is used only inside the browser for the RFB handshake, SSH
+  credentials are used in-memory for the live session only. "Remember me" keeps them in that
+  browser's localStorage only.
 - Devices can be **edited** (rename, manually add/remove IPs).
 - Devices can only be **removed while offline**; removed devices land in a **recycle bin**
   where they can be restored or purged permanently.
@@ -156,8 +165,8 @@ On a plain Linux host, unprivileged ping needs the sysctl
 
 **All settings live in the database and are edited on the Configuration page** (admin login):
 poll interval, online window, admin password, port lists (`scan_ports`,
-`http_ports`, e.g. `80,443,5900-5905`), this site's name/URL and the
-connected peer sites. Changes apply immediately and survive restarts.
+`http_ports`, `vnc_ports`, `ssh_ports`, e.g. `80,443,5900-5905`), this site's
+name/URL and the connected peer sites. Changes apply immediately and survive restarts.
 
 Only bootstrap values are environment variables (they seed the DB on first run only —
 the page always wins afterwards):
@@ -176,8 +185,15 @@ the page always wins afterwards):
 - `DELETE /admin/api/subnets/{id}`
 - `POST /admin/api/scan` — trigger a discovery scan immediately
 
-(The VNC console/thumbnail feature was removed in v1.0.0-beta.22 — no remote-control
-passwords are stored on the server anymore.)
+WebSocket bridges for the remote consoles (no admin cookie; restricted to IPs of known,
+non-deleted devices):
+
+- `GET /ws/vnc?ipId={id}` — pipes raw bytes between the browser and the device's detected VNC
+  port. The VNC password never reaches the server; it is used only client-side in the RFB
+  handshake (noVNC `credentials`).
+- `GET /ws/ssh?ipId={id}` — the first WebSocket message must be JSON credentials
+  `{"username","password","privateKey","cols","rows"}`; they are used **in-memory for that
+  session only and never persisted**. Later text messages `{"resize":{...}}` resize the pty.
 
 ## Layout
 

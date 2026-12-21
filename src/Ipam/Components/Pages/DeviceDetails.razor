@@ -135,6 +135,14 @@ else
                             {
                                 <a class="btn small" href="@ip.HttpUrl" target="_blank" rel="noopener" title="Open web interface in a new tab (@ip.HttpUrl)">Web</a>
                             }
+                            @if (ip.VncPort != null)
+                            {
+                                <a class="btn small" href="@(ip.SiteBaseUrl)/console/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="VNC console (port @ip.VncPort) — password is asked in the browser, never stored">VNC</a>
+                            }
+                            @if (ip.SshPort != null)
+                            {
+                                <a class="btn small" href="@(ip.SiteBaseUrl)/ssh/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="SSH terminal (port @ip.SshPort) — credentials are asked in the browser, never stored">SSH</a>
+                            }
                             <button class="btn small danger" @onclick="() => RemoveIp(ip)">Remove</button>
                         </td>
                     </tr>
