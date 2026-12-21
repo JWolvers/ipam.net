@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Ipam.Services;
 
 // DTOs exchanged over the peer API. Devices are identified by MAC; IPs are site-specific.
-public record RemoteIpDto(int Id, string IpAddress, string? Network, bool Online, DateTime? LastSeenAt, string? OpenPorts, int? VncPort, string Source, string? Mac = null);
+public record RemoteIpDto(int Id, string IpAddress, string? Network, bool Online, DateTime? LastSeenAt, string? OpenPorts, string Source, string? Mac = null);
 // Mac = first MAC of the device; Macs = all MACs when the device is a merged multi-MAC
 // device on the peer (null from older peers = just Mac). GroupKey identifies the merge.
 public record RemoteDeviceDto(string Mac, string? Name, bool IsHidden, DateTime? LastSeenAt, List<RemoteIpDto> Ips,
@@ -18,7 +18,7 @@ public record PeerSnapshot(string SiteName, string SiteUrl, List<RemoteSubnetDto
 
 public record PeerRequest(string Name, string Url, string Secret);
 public record PeerAccept(string Url, string Key);
-public record PeerDeviceUpdate(string Mac, string? Name, bool? IsHidden, string? VncPassword);
+public record PeerDeviceUpdate(string Mac, string? Name, bool? IsHidden);
 public record PeerIpChange(string Mac, string Ip);
 
 public record PeerMerge(string GroupKey, List<string> Macs, string? Name);
@@ -242,8 +242,8 @@ public class PeerSyncService
         }
     }
 
-    public Task FanOutDeviceUpdateAsync(string mac, string? name, bool? hidden, string? vncPassword) =>
-        PostToPeersAsync("/api/peer/device/update", new PeerDeviceUpdate(mac, name, hidden, vncPassword));
+    public Task FanOutDeviceUpdateAsync(string mac, string? name, bool? hidden) =>
+        PostToPeersAsync("/api/peer/device/update", new PeerDeviceUpdate(mac, name, hidden));
 
     public Task FanOutDeleteAsync(string mac) =>
         PostToPeersAsync("/api/peer/device/delete", new { Mac = mac });

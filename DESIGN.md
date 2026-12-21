@@ -1,7 +1,7 @@
 # IPAM — Design Document & Requirements Traceability
 
 A self-hosted web app that tracks which IP addresses are assigned to which device,
-with automatic network discovery, VNC screen thumbnails/console, and port scanning.
+with automatic network discovery and port scanning.
 
 ## Stack & architecture choices
 
@@ -13,13 +13,11 @@ with automatic network discovery, VNC screen thumbnails/console, and port scanni
 | Discovery | `BackgroundService` polling loop (`POLL_INTERVAL_SECONDS`) | Ping sweep + TCP port scan, **no elevated permissions**; ARP-table MAC discovery auto-activates when the host's ARP table is visible (`network_mode: host` or bare-metal) — reading `/proc/net/arp` needs no capabilities |
 | Packaging | **Proxmox LXC** (`proxmox/ct-ipam.sh` host-side GUI installer + `proxmox/install-ipam.sh` in-container + `ipam-update` for updates), or bare-metal systemd (`scripts/publish.sh` + `install/install.sh`). GitHub Actions (`.github/workflows/release.yml`) publishes self-contained single-file binaries as release assets on `v*.*.*` / `v*.*.*-*` tags; the installers download those. Repo: `github.com/JWolvers/ipam.net` | All unprivileged: `/proc/net/arp` is world-readable, ping uses unprivileged ICMP ping sockets (fallback: setcap'd system `ping`). A bridged LXC NIC (vmbr0) or running on the host is what enables MAC auto-discovery |
 | Vendor lookup | Embedded IEEE OUI database (`Resources/oui.csv.gz`, ~424 KB, 40k vendors) | Works fully offline in the container |
-| VNC console | noVNC 1.6.0 vendored in `wwwroot/vendor/novnc`, served through a server-side **WebSocket→TCP bridge** (`/ws/vnc`) | noVNC does the RFB auth in the browser; the bridge only pipes bytes and only to known device IPs |
-| VNC thumbnails | Server-side minimal RFB client (`VncScreenshotService`) → PNG via ImageSharp, stored as BLOB on the IP row, refreshed every 5 min during scans | No browser needed for thumbnails |
 | Admin auth | HMAC-signed cookie (`ipam_admin`) set by a plain HTML login page; state flows into the Blazor circuit via `PersistentComponentState` | Config page is behind `ADMIN_PASSWORD`; mutations guarded in-circuit + cookie-protected JSON API |
 
 ## License
 
-AGPL-3.0-or-later (LICENSE), dependencies honored via NOTICE: noVNC (vendored, MPL-2.0, compatible with
+AGPL-3.0-or-later (LICENSE), dependencies honored via NOTICE: Boxicons (vendored, OFL-1.1). noVNC was removed with the VNC feature (beta.22);
 AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attribution),
 .NET/EF Core/SQLitePCLRaw (MIT/Apache-2.0), SQLite (public domain).
 
@@ -27,16 +25,17 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 
 - `Subnet` — Name, Network (CIDR, unique).
 - `Device` — one row per normalized **MAC** (unique). Name (null = unnamed/discovered),
-  `VncPassword`, IsHidden, IsDeleted/DeletedAt (recycle bin), LastSeenAt, and `GroupKey`
+  IsHidden, IsDeleted/DeletedAt (recycle bin), LastSeenAt, and `GroupKey`
   (nullable TEXT): rows sharing a GroupKey are merged into **one logical device with
   multiple MACs** (user-initiated merge/split). Ungrouped rows (GroupKey NULL) are
-  standalone devices. Name/hidden/VncPassword are kept in sync across all rows of a group.
+  standalone devices. Name/hidden are kept in sync across all rows of a group.
 - `DeviceIpAddress` — per-**MAC** IP: it references the `Device` row (the MAC), never a
   group — IPs stay linked to the MAC address, not to the merged device. SubnetId (nullable),
   Source (Discovered/Manual),
   `OwnerDeleted` (denormalized for the partial unique index), LastSeenAt,
-  `VncPort`, `Thumbnail` (PNG blob), `ThumbnailAt`, `OpenPorts` (comma-separated).
-- `AppSetting` — key/value store for `vnc_default_password`, `scan_ports`, `vnc_ports`, `http_ports`.
+  `OpenPorts` (comma-separated). (VncPassword/VncPort/Thumbnail/ThumbnailAt columns existed
+  until beta.21 and are dropped by a startup migration in beta.22.)
+- `AppSetting` — key/value store for `scan_ports`, `http_ports`.
 - DB-level rule: partial unique index `DeviceIpAddresses(IpAddress) WHERE OwnerDeleted = 0`
   → an IP can never belong to two active devices, even under races.
 
@@ -66,15 +65,15 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 | 17 | Easy install without Docker | Proxmox LXC via `proxmox/ct-ipam.sh` (whiptail GUI), bare-metal via `install/install.sh`; release binaries on GitHub tags | done |
 | 18 | C# / Blazor | Blazor Server, .NET 10 | done |
 | 19 | Show manufacturer from MAC | Embedded IEEE OUI DB → `OuiLookupService`, shown in all device tables + device page | done |
-| 20 | VNC thumbnails of devices running a VNC server | Port scan detects VNC ports (configurable `vnc_ports`); `VncScreenshotService` captures RFB framebuffer → PNG every 5 min; thumbnails in device tables + device page | done |
-| 21 | Live VNC console (noVNC) | `/console/{ipId}` page + vendored noVNC + `/ws/vnc` WebSocket bridge (device IPs only) | done |
-| 22 | Per-device VNC password + default VNC password in config | `Device.VncPassword` (device page) + `AppSetting vnc_default_password` (config page); device-specific wins | done |
+| 20 | VNC thumbnails of devices running a VNC server | Removed in beta.22 (storing a remote-control password on a passwordless web service is unsafe): `VncScreenshotService`, `Console.razor`, vendored noVNC, `/ws/vnc`, `/thumbnail/*`, `/api/vncinfo/*`, `/api/vnc/refresh/*`, `Device.VncPassword`, `DeviceIpAddress.VncPort/Thumbnail/ThumbnailAt`, `vnc_ports`/`vnc_default_password` settings and all UI are gone; DB columns dropped by startup migration | removed (beta.22) |
+| 21 | Live VNC console (noVNC) | Removed in beta.22 — see #20 | removed (beta.22) |
+| 22 | Per-device VNC password + default VNC password in config | Removed in beta.22 — no VNC passwords are stored anywhere anymore | removed (beta.22) |
 | 23 | Scan other common ports | `PortScanService` over configurable `scan_ports`; open ports stored per IP and shown as badges | done |
 | 24 | HTTP(S) button on devices hosting a web server | Web button (when an `http_ports` port is open) links directly to `http(s)://ip:httpPort`, always opened in a new tab (`target=_blank`); no iframe preview (removed — X-Frame-Options/CSP issues) | done |
-| 25 | Config settings for scan / VNC / HTTP ports | Config page inputs for `scan_ports`, `vnc_ports`, `http_ports` (comma lists, ranges `5900-5905` allowed) | done |
+| 25 | Config settings for scan / HTTP ports | Config page inputs for `scan_ports`, `http_ports` (comma lists, ranges `5900-5905` allowed); `vnc_ports` removed with the VNC feature in beta.22 | done |
 | 26 | Auto IP/device updating on scan | `ApplyDiscoveredAsync` reconcile: new IP for a known MAC is added and the old IP removed when the device is reachable via another IP (any subnet); an IP now seen on a different MAC is taken from the old device even if it is offline; an offline device left with zero IPs is auto-moved to the recycle bin; offline devices otherwise keep their IPs; manual devices without IPs are never auto-recycled | done |
 | 27 | Multi-site, peer-to-peer (no master/slave, >2 sites) | `Site` table (one `IsLocal` row + peer rows with shared secret, status pending/confirmed); connect by URL (IPv4/IPv6) + secret, **confirmed on both sides** in the Configuration page; peer API `/api/peer/*` (request/accept/snapshot/edit fan-out) authed by `X-Ipam-Peer-Url`+`X-Ipam-Peer-Key`; each site keeps its own subnets/devices/IPs; UI merges snapshots: dashboard shows all devices (by MAC) + one subnet card per network labeled with all sites; subnet pages merged by network (`/subnet/n/{base64url(cidr)}`); edits fan out to all confirmed peers; IPs unique per site — each site has its own DB, so the local `IX_DeviceIpAddresses_Ip_Active` on `IpAddress` *is* the per-site rule (remote IPs are merged in memory, never stored locally); devices global by MAC; subnets/site settings are site-local | done |
-| 28 | A device can have multiple MAC addresses; IPs stay linked to the MAC, not the device; manual merge of MACs/devices into one device + split back; synced to all peer sites | `Device.GroupKey`: rows sharing a key form one device (`DeviceService.MapGroup`); `DeviceIpAddress.DeviceId` still points at the MAC row; `MergeByMacAsync`/`SplitByMacAsync` (group-wide name/hidden/VNC unify) fan out via `/api/peer/device/merge` + `/api/peer/device/split` (`PeerMerge`/`PeerSplit`, applied on every peer that knows the MACs); snapshots carry `Macs`+`GroupKey` per device so merged dashboards/subnet pages union groups across sites by shared MACs; UI: device page lists all MACs with per-MAC Split buttons + a searchable multi-select device picker for merging, MAC column shows all MACs, IP table shows the owning MAC; discovery reconcile (stale-IP removal, auto-recycle) is group-aware | done |
+| 28 | A device can have multiple MAC addresses; IPs stay linked to the MAC, not the device; manual merge of MACs/devices into one device + split back; synced to all peer sites | `Device.GroupKey`: rows sharing a key form one device (`DeviceService.MapGroup`); `DeviceIpAddress.DeviceId` still points at the MAC row; `MergeByMacAsync`/`SplitByMacAsync` (group-wide name/hidden unify) fan out via `/api/peer/device/merge` + `/api/peer/device/split` (`PeerMerge`/`PeerSplit`, applied on every peer that knows the MACs); snapshots carry `Macs`+`GroupKey` per device so merged dashboards/subnet pages union groups across sites by shared MACs; UI: device page lists all MACs with per-MAC Split buttons + a searchable multi-select device picker for merging, MAC column shows all MACs, IP table shows the owning MAC; discovery reconcile (stale-IP removal, auto-recycle) is group-aware | done |
 | 29 | Searchable tables everywhere + searchable merge picker | Search input above every device table (`DeviceTable.razor`, dashboard devices table, recycle bin) and above the unnamed/unclaimed card grids on subnet pages; filters name, all MACs, vendor, IPs, site names. Merge UX: device page shows a filterable table of all other devices with checkboxes + "Merge selected (n) into this device" (`MergeByMacsAsync`, fans out the full MAC list to peers) | done |
 | 32 | Tables adapt to the page width | Content area is fluid (no max-width cap, `min-width: 0` on the flex child); every table sits in a `.table-wrap` horizontal-scroll container so wide tables scroll instead of breaking the layout on narrow screens; cells wrap long values (`overflow-wrap: anywhere`); below 900px the sidebar collapses to icons-only and padding shrinks | done |
 | 31 | Unnamed-device and unassigned-IP cards of OTHER sites shown on every site's app | Peer snapshots now carry `unclaimedIps` (the peer's online, unowned, non-hidden IPs); the merged dashboard shows unnamed devices + unclaimed IPs from ALL sites as cards with site pills (`UnclaimedIpDto` tags the owning site; subnet pages include remote unclaimed IPs in the network too); Hide on a remote unclaimed IP fans out via `/api/peer/unclaimed/hide` so the owning site hides it (and its snapshot stops listing it); assigning a remote unclaimed IP to a device that only exists on a peer fans the IP add out instead of failing locally | done |
@@ -93,8 +92,7 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
    removal only when the device is online via another IP, auto-recycle of IP-less offline devices.
    Online IPs with no MAC/device → *unclaimed* list (claim with MAC/name in the UI, or assign to an
    existing device).
-5. For online device IPs: TCP port scan over `scan_ports` → `OpenPorts`; `VncPort` = first open port in `vnc_ports`.
-6. For online IPs with a VNC port and a stale (>5 min) thumbnail: capture RFB framebuffer → PNG (cap 8 per scan, 4 parallel, 6 s timeout each).
+5. For online device IPs: TCP port scan over `scan_ports` → `OpenPorts`.
 
 ## HTTP API
 
@@ -106,15 +104,14 @@ Peer key required (`X-Ipam-Peer-Url` + `X-Ipam-Peer-Key` headers, confirmed peer
 - `POST /api/peer/request`, `POST /api/peer/accept` (connection handshake/confirm)
 - `GET /api/peer/snapshot` (site name + subnets + devices/IPs for the merged UI)
 - `POST /api/peer/device/update|delete`, `POST /api/peer/device/ip/add|remove` (edit fan-out)
-- `GET /thumbnail/{ipId}` — PNG thumbnail; `GET /api/vncinfo/{ipId}` — console connection info;
-  `POST /api/vnc/refresh/{ipId}` — capture thumbnail now; `GET /ws/vnc?ipId=` — VNC WebSocket bridge.
+- (VNC endpoints removed in beta.22.)
 
 ## Configuration
 
 All runtime settings are stored in the DB (`AppSettings`) and edited on the Configuration page
 (`Config.razor`), applied live via `DeviceService.ApplyDbSettingsAsync`:
 `admin_password`, `admin_secret`, `poll_interval_seconds`, `online_window_seconds`,
-`site_name`, `site_url`, `scan_ports`, `vnc_ports`, `http_ports`, `vnc_default_password`.
+`site_name`, `site_url`, `scan_ports`, `http_ports`.
 Env vars (`ADMIN_PASSWORD`, `ADMIN_SECRET`, `SITE_NAME`, `SITE_URL`, `POLL_INTERVAL_SECONDS`,
 `ONLINE_WINDOW_SECONDS`) only seed the DB on first run; `DATA_PATH` and `ASPNETCORE_URLS` are
 bootstrap-only (DB location / listen address). Admin API: `GET/POST /admin/api/settings`.

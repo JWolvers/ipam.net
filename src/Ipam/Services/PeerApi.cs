@@ -89,7 +89,7 @@ public static class PeerApi
                         g.Select(d => d.LastSeenAt).Where(v => v.HasValue).OrderByDescending(v => v).FirstOrDefault(),
                         g.SelectMany(d => d.IpAddresses.Select(i => new RemoteIpDto(
                             i.Id, i.IpAddress, i.Subnet?.Network, Online(i.LastSeenAt),
-                            i.LastSeenAt, i.OpenPorts, i.VncPort, i.Source.ToString(), d.Mac))).ToList(),
+                            i.LastSeenAt, i.OpenPorts, i.Source.ToString(), d.Mac))).ToList(),
                         g.Select(d => d.Mac).ToList(),
                         g.Key.StartsWith("mac:") ? null : g.Key);
                 }).ToList();
@@ -121,7 +121,6 @@ public static class PeerApi
             if (dev == null) return Results.Ok(new { applied = false });
             if (req.Name != null) dev.Name = string.IsNullOrWhiteSpace(req.Name) ? null : req.Name.Trim();
             if (req.IsHidden != null) dev.IsHidden = req.IsHidden.Value;
-            if (req.VncPassword != null) dev.VncPassword = req.VncPassword;
             await db.SaveChangesAsync();
             return Results.Ok(new { applied = true });
         });

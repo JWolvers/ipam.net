@@ -29,9 +29,9 @@ public static class Ports
     }
 }
 
-public record PortLists(List<int> Scan, List<int> Vnc, List<int> Http);
+public record PortLists(List<int> Scan, List<int> Http);
 
-/// <summary>TCP-connect port scanner used to find open ports (SSH, HTTP, VNC, RDP, ...) on devices.</summary>
+/// <summary>TCP-connect port scanner used to find open ports (SSH, HTTP, RDP, ...) on devices.</summary>
 public class PortScanService
 {
     public async Task<List<int>> ScanAsync(string ip, IReadOnlyCollection<int> ports, CancellationToken ct, int timeoutMs = 300, int maxDegree = 32)

@@ -63,23 +63,12 @@ else
             <input type="text" @bind="scanPorts" style="width:420px;" />
         </div>
         <div>
-            <div><label>VNC ports</label></div>
-            <input type="text" @bind="vncPorts" style="width:200px;" />
-        </div>
-        <div>
             <div><label>HTTP(S) ports</label></div>
             <input type="text" @bind="httpPorts" style="width:260px;" />
         </div>
         <button class="btn" type="submit">Save</button>
     </form>
-    <p class="muted">Devices with an open port from the HTTP(S) list get a "Web" button that opens the page in a new tab; ports from the VNC list get a thumbnail + console button.</p>
-
-    <h2>Default VNC password</h2>
-    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveDefaultVncPassword">
-        <input type="password" @bind="defaultVncPassword" placeholder="used when a device has no password of its own" />
-        <button class="btn" type="submit">Save</button>
-    </form>
-    <p class="muted">Used for VNC thumbnails and the live console. Devices running a VNC server (ports 5900–5905) are detected automatically during scans.</p>
+    <p class="muted">Devices with an open port from the HTTP(S) list get a "Web" button that opens the page in a new tab.</p>
 
     <h2>Sites (multi-site, peer-to-peer — no master/slave)</h2>
     @if (sites == null)
@@ -186,9 +175,7 @@ else
     private string newAdminPassword = "";
     private string name = "";
     private string network = "";
-    private string defaultVncPassword = "";
     private string scanPorts = DeviceService.DefaultScanPorts;
-    private string vncPorts = DeviceService.DefaultVncPorts;
     private string httpPorts = DeviceService.DefaultHttpPorts;
     private string? error;
     private Timer? _timer;
@@ -215,9 +202,7 @@ else
         var local = sites.First(s => s.IsLocal);
         localSiteName = local.Name;
         localSiteUrl = local.BaseUrl;
-        defaultVncPassword = await Devices.GetSettingAsync(DeviceService.DefaultVncPasswordKey) ?? "";
         scanPorts = await Devices.GetSettingAsync(DeviceService.ScanPortsKey) ?? DeviceService.DefaultScanPorts;
-        vncPorts = await Devices.GetSettingAsync(DeviceService.VncPortsKey) ?? DeviceService.DefaultVncPorts;
         httpPorts = await Devices.GetSettingAsync(DeviceService.HttpPortsKey) ?? DeviceService.DefaultHttpPorts;
         pollInterval = await Devices.GetSettingAsync(IpamSettings.KPollInterval) ?? Settings.PollIntervalSeconds.ToString();
         onlineWindow = await Devices.GetSettingAsync(IpamSettings.KOnlineWindow) ?? Settings.OnlineWindowSeconds.ToString();
@@ -229,19 +214,11 @@ else
         {
             error = null;
             if (Ports.Parse(scanPorts).Count == 0) throw new InvalidOperationException("Scan port list is empty or invalid.");
-            if (Ports.Parse(vncPorts).Count == 0) throw new InvalidOperationException("VNC port list is empty or invalid.");
             if (Ports.Parse(httpPorts).Count == 0) throw new InvalidOperationException("HTTP port list is empty or invalid.");
             await Devices.SetSettingAsync(DeviceService.ScanPortsKey, scanPorts);
-            await Devices.SetSettingAsync(DeviceService.VncPortsKey, vncPorts);
             await Devices.SetSettingAsync(DeviceService.HttpPortsKey, httpPorts);
             await Load();
         }
-        catch (Exception ex) { error = ex.Message; }
-    }
-
-    private async Task SaveDefaultVncPassword()
-    {
-        try { error = null; await Devices.SetSettingAsync(DeviceService.DefaultVncPasswordKey, defaultVncPassword); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 

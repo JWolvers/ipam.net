@@ -110,12 +110,6 @@ else
             <p class="muted">The selected devices (all their MACs and IP addresses) become one device with this one. The merge is synced to all connected sites.</p>
         }
 
-        <h2>VNC password</h2>
-        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveVncPassword">
-            <input type="password" @bind="vncPassword" placeholder="device-specific VNC password (empty = use default from Configuration)" />
-            <button class="btn" type="submit">Save</button>
-        </form>
-
         <h2>IP addresses</h2>
         @if (device.IpAddresses.Count == 0)
         {
@@ -124,23 +118,13 @@ else
         else
         {
             <div class="table-wrap"><table class="table">
-                <thead><tr><th>IP</th><th>MAC</th><th>Screen</th><th>Subnet</th><th>Source</th><th>Open ports</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th>IP</th><th>MAC</th><th>Subnet</th><th>Source</th><th>Open ports</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var ip in device.IpAddresses)
                 {
                     <tr>
                         <td><code>@ip.IpAddress</code></td>
                         <td><code>@(ip.Mac ?? "")</code></td>
-                        <td>
-                            @if (ip.HasThumbnail)
-                            {
-                                <img src="@(ip.SiteBaseUrl)/thumbnail/@ip.Id" style="height:54px; border-radius:4px; border:1px solid var(--border);" alt="screen" />
-                            }
-                            else if (ip.VncPort != null)
-                            {
-                                <span class="muted">no thumbnail yet</span>
-                            }
-                        </td>
                         <td>@(ip.SubnetNetwork ?? "—")</td>
                         <td><span class="badge @(ip.Source == IpSource.Manual ? "manual" : "")">@(ip.Source == IpSource.Manual ? "manual" : "discovered")</span></td>
                         <td>@(ip.OpenPorts ?? "—")</td>
@@ -150,14 +134,6 @@ else
                             @if (ip.HttpUrl != null)
                             {
                                 <a class="btn small" href="@ip.HttpUrl" target="_blank" rel="noopener" title="Open web interface in a new tab (@ip.HttpUrl)">Web</a>
-                            }
-                            @if (ip.VncPort != null)
-                            {
-                                <a class="btn small" href="@(ip.SiteBaseUrl)/console/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="Open VNC console (port @ip.VncPort)">Console</a>
-                                @if (ip.SiteBaseUrl == "")
-                                {
-                                    <button class="btn small" @onclick="() => RefreshThumb(ip.Id)" title="Capture a fresh VNC thumbnail now">Refresh</button>
-                                }
                             }
                             <button class="btn small danger" @onclick="() => RemoveIp(ip)">Remove</button>
                         </td>
@@ -190,7 +166,6 @@ else
     private List<DeviceDto>? candidates;
     private readonly HashSet<string> selected = new();
     private string mergeSearch = "";
-    private string vncPassword = "";
     private string? error;
     private Timer? _timer;
 
@@ -211,26 +186,7 @@ else
         if (device != null)
         {
             name = device.Name ?? "";
-            vncPassword = device.VncPassword ?? "";
         }
-    }
-
-    private async Task SaveVncPassword()
-    {
-        try { error = null; await Devices.SetVncPasswordByMacAsync(Mac, vncPassword); await Load(); }
-        catch (Exception ex) { error = ex.Message; }
-    }
-
-    private async Task RefreshThumb(int ipId)
-    {
-        try
-        {
-            error = null;
-            var ok = await Devices.RefreshThumbnailAsync(ipId);
-            if (!ok) error = "Could not capture a VNC thumbnail (no VNC server reachable or wrong password).";
-            await Load();
-        }
-        catch (Exception ex) { error = ex.Message; }
     }
 
     private IEnumerable<DeviceDto> FilteredCandidates =>

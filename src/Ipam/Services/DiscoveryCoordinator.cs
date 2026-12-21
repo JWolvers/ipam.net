@@ -18,7 +18,7 @@ public class ScanInfo
 /// plus ARP-table MAC discovery when the app is in the LAN's network namespace. No elevated
 /// permissions needed. Online IPs that belong to no device are surfaced as "unclaimed" so the
 /// user can claim them (assign a MAC/name) from the UI. Also port-scans online device IPs
-/// and refreshes VNC thumbnails.
+/// and port-scans them.
 /// </summary>
 public class DiscoveryCoordinator
 {
@@ -80,11 +80,9 @@ public class DiscoveryCoordinator
                     .OrderByDescending(v => v)
                     .FirstOrDefault();
 
-            // Port-scan online device IPs with the configured scan ports; derive VNC port from the VNC port list.
+            // Port-scan online device IPs with the configured scan ports.
             var scanSpec = (await db.AppSettings.FirstOrDefaultAsync(a => a.Key == DeviceService.ScanPortsKey, ct))?.Value;
-            var vncSpec = (await db.AppSettings.FirstOrDefaultAsync(a => a.Key == DeviceService.VncPortsKey, ct))?.Value;
             var scanPorts = Ports.Parse(string.IsNullOrWhiteSpace(scanSpec) ? DeviceService.DefaultScanPorts : scanSpec);
-            var vncPorts = new HashSet<int>(Ports.Parse(string.IsNullOrWhiteSpace(vncSpec) ? DeviceService.DefaultVncPorts : vncSpec));
             if (scanPorts.Count > 0)
             {
                 var scanner = scope.ServiceProvider.GetRequiredService<PortScanService>();
@@ -97,7 +95,6 @@ public class DiscoveryCoordinator
                     {
                         var openPorts = await scanner.ScanAsync(r.IpAddress, scanPorts, ct);
                         r.OpenPorts = openPorts.Count == 0 ? null : string.Join(",", openPorts);
-                        r.VncPort = openPorts.FirstOrDefault(vncPorts.Contains);
                     }
                     catch { }
                     finally { sem.Release(); }
@@ -115,9 +112,6 @@ public class DiscoveryCoordinator
             else
                 onlineSetting.Value = onlineJson;
             await db.SaveChangesAsync(ct);
-
-            // Refresh stale VNC thumbnails (online devices only, capped per scan).
-            await CaptureThumbnailsAsync(now, online, ct);
 
             Info.LastScanAt = now;
             Info.LastScanMs = (int)sw.ElapsedMilliseconds;
@@ -256,48 +250,5 @@ public class DiscoveryCoordinator
 
         await db.SaveChangesAsync(ct);
         return ipRows.Where(r => !r.OwnerDeleted).ToList();
-    }
-
-    private async Task CaptureThumbnailsAsync(DateTime now, HashSet<string> online, CancellationToken ct)
-    {
-        List<DeviceIpAddress> stale;
-        using (var scope = _services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-            stale = await db.DeviceIpAddresses.AsNoTracking().Include(i => i.Device)
-                .Where(i => !i.OwnerDeleted && i.VncPort != null && i.LastSeenAt != null)
-                .ToListAsync(ct);
-        }
-        var targets = stale
-            .Where(r => online.Contains(r.IpAddress)
-                        && (r.ThumbnailAt == null || now - r.ThumbnailAt.Value > TimeSpan.FromMinutes(5)))
-            .Take(8)
-            .ToList();
-        if (targets.Count == 0) return;
-
-        using var sem = new SemaphoreSlim(4);
-        var tasks = targets.Select(async r =>
-        {
-            await sem.WaitAsync(ct);
-            try
-            {
-                using var scope = _services.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-                var shot = scope.ServiceProvider.GetRequiredService<VncScreenshotService>();
-                var fallback = await db.AppSettings.FirstOrDefaultAsync(a => a.Key == DeviceService.DefaultVncPasswordKey, ct);
-                var password = r.Device.VncPassword ?? fallback?.Value;
-                var png = await shot.CaptureAsync(r.IpAddress, r.VncPort!.Value, password, 6000, ct);
-                if (png != null)
-                {
-                    var row = await db.DeviceIpAddresses.FirstAsync(i => i.Id == r.Id, ct);
-                    row.Thumbnail = png;
-                    row.ThumbnailAt = DateTime.UtcNow;
-                    await db.SaveChangesAsync(ct);
-                }
-            }
-            catch { }
-            finally { sem.Release(); }
-        });
-        await Task.WhenAll(tasks);
     }
 }

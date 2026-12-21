@@ -66,8 +66,8 @@ git tag v1.0.0-beta.1 && git push origin v1.0.0-beta.1 # marked as pre-release
 
 Licensed under **AGPL-3.0-or-later** (see [LICENSE](LICENSE), dependencies listed in
 [NOTICE](NOTICE)) — network use counts as distribution, so if you run a modified
-instance, you must offer the source. Vendored noVNC is MPL-2.0 (compatible, license kept
-in-tree); .NET/EF Core/SQLite are MIT/Apache-2.0/public domain.
+instance, you must offer the source. .NET/EF Core/SQLite are MIT/Apache-2.0/public domain.
+Vendored Boxicons v2.1.4 is OFL-1.1 (license kept in-tree).
 
 ## Features
 
@@ -84,16 +84,11 @@ in-tree); .NET/EF Core/SQLite are MIT/Apache-2.0/public domain.
   - *Offline devices* — named, previously seen, currently unreachable.
   - *Hidden devices* — collapsed by default.
 - **Configuration** (`/config`, behind the admin password): add/remove subnets, port-scan
-  settings (scan/VNC/HTTP port lists), default VNC password, view settings.
+  settings (scan/HTTP port lists), view settings, connected sites.
 - Devices are identified by **MAC address**; the manufacturer is looked up from the
   embedded IEEE OUI database (works offline).
 - **Port scanning**: every online device IP is TCP-scanned with a configurable port list.
-  Ports from the HTTP(S) list get a **Web** button that opens the device's page in a new tab;
-  ports from the VNC list get a live screen.
-- **VNC support**: devices running a VNC server get a periodically refreshed **screen
-  thumbnail** (server-side RFB capture → PNG, every 5 min) and a **live console**
-  (`/console/{ipId}`, noVNC over a WebSocket→TCP bridge). Set a per-device VNC password on
-  the device page, or a default one in Configuration.
+  Ports from the HTTP(S) list get a **Web** button that opens the device's page in a new tab.
 - Devices can be **edited** (rename, manually add/remove IPs).
 - Devices can only be **removed while offline**; removed devices land in a **recycle bin**
   where they can be restored or purged permanently.
@@ -113,8 +108,7 @@ Every `POLL_INTERVAL_SECONDS` (default 30) the app:
    when the app runs on the host itself or in a **bridged** LXC (Proxmox `vmbr0`), because then the
    app's network namespace *is* the LAN. Otherwise discovery is ping-only and online IPs show up
    as **unclaimed**,
-4. TCP port-scans online device IPs (ports configurable in Configuration → "Port scanning"),
-5. captures VNC framebuffer thumbnails for online IPs with a VNC port (stale > 5 min).
+4. TCP port-scans online device IPs (ports configurable in Configuration → "Port scanning").
 
 Unclaimed online IPs (ping found them, no device owns them) are listed on the dashboard and
 subnet pages — claim them there by entering the device's MAC (and optional name), or assign
@@ -143,14 +137,14 @@ the web UI merges everything:
 - subnet pages are **merged when networks overlap** (even identical ones) and all subnet pages of
   all sites are always in the menu,
 - an IP is unique **per site** — two sites may assign the same IP to different devices,
-- edits (rename, hide, remove, add/remove IP, VNC password) made on any site are applied there and
+- edits (rename, hide, remove, add/remove IP, merge/split) made on any site are applied there and
   **fanned out to all connected peers**, so you can manage any device from any site's web UI,
 - connecting: on site A open Configuration → "Add site" with B's URL (`http://10.0.0.5:8080` or
   IPv6 `http://[fd00::10]:8080`) and a shared secret; on site B the incoming connection shows as
   *pending* in Configuration → "Confirm" — **both sides must confirm**. The same page lists all
   connected sites and lets you remove them. Set this site's own name/URL there too
   (`SITE_NAME` / `SITE_URL` env vars).
-- remote devices show a site badge; their Web/VNC/console links open the owning site's page.
+- remote devices show a site badge; their Web links open the owning site's page.
 - peer traffic is authenticated with the per-pair shared secret (`X-Ipam-Peer-Url` + `X-Ipam-Peer-Key`
   headers) — only confirmed peers can exchange data.
 
@@ -161,8 +155,8 @@ On a plain Linux host, unprivileged ping needs the sysctl
 ## Configuration
 
 **All settings live in the database and are edited on the Configuration page** (admin login):
-poll interval, online window, admin password, port lists (`scan_ports`, `vnc_ports`,
-`http_ports`, e.g. `80,443,5900-5905`), default VNC password, this site's name/URL and the
+poll interval, online window, admin password, port lists (`scan_ports`,
+`http_ports`, e.g. `80,443,5900-5905`), this site's name/URL and the
 connected peer sites. Changes apply immediately and survive restarts.
 
 Only bootstrap values are environment variables (they seed the DB on first run only —
@@ -182,17 +176,16 @@ the page always wins afterwards):
 - `DELETE /admin/api/subnets/{id}`
 - `POST /admin/api/scan` — trigger a discovery scan immediately
 
-Open endpoints: `GET /thumbnail/{ipId}` (PNG), `GET /api/vncinfo/{ipId}`,
-`POST /api/vnc/refresh/{ipId}`, `GET /ws/vnc?ipId=` (WebSocket VNC bridge, restricted to
-known device IPs).
+(The VNC console/thumbnail feature was removed in v1.0.0-beta.22 — no remote-control
+passwords are stored on the server anymore.)
 
 ## Layout
 
 ```
 src/Ipam/
-  Components/          Blazor pages (Dashboard, Subnet, Device, Recycle bin, Config, Console, Web preview)
+  Components/          Blazor pages (Dashboard, Subnet, Device, Recycle bin, Config)
   Data/                EF Core models + DbContext
-  Services/            Discovery (ping + ARP + port scan), DeviceService, OUI lookup, VNC, admin auth
+  Services/            Discovery (ping + ARP + port scan), DeviceService, OUI lookup, admin auth
   Resources/oui.csv.gz Embedded IEEE OUI vendor database
 proxmox/               LXC installer (GUI), in-container installer, ipam-update
 install/               bare-metal systemd installer (install.sh, ipam.service)

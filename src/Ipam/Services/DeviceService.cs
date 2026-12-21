@@ -14,15 +14,13 @@ public class DeviceService
     private readonly IpamDbContext _db;
     private readonly IpamSettings _settings;
     private readonly OuiLookupService _oui;
-    private readonly VncScreenshotService _vnc;
     private readonly PeerSyncService _peer;
 
-    public DeviceService(IpamDbContext db, IpamSettings settings, OuiLookupService oui, VncScreenshotService vnc, PeerSyncService peer)
+    public DeviceService(IpamDbContext db, IpamSettings settings, OuiLookupService oui, PeerSyncService peer)
     {
         _db = db;
         _settings = settings;
         _oui = oui;
-        _vnc = vnc;
         _peer = peer;
     }
 
@@ -33,21 +31,16 @@ public class DeviceService
         string.IsNullOrWhiteSpace(d.Name) ? $"unnamed device {d.Mac}" : $"{d.Name} ({d.Mac})";
 
     public const string ScanPortsKey = "scan_ports";
-    public const string VncPortsKey = "vnc_ports";
     public const string HttpPortsKey = "http_ports";
-    public const string DefaultVncPasswordKey = "vnc_default_password";
     public const string DefaultScanPorts = "22,80,443,445,3389,5900-5905,8000,8080,8081,8443,8888";
-    public const string DefaultVncPorts = "5900-5905";
     public const string DefaultHttpPorts = "80,443,8000,8080,8081,8443,8888";
 
     public async Task<PortLists> GetPortListsAsync()
     {
         var scan = await GetSettingAsync(ScanPortsKey);
-        var vnc = await GetSettingAsync(VncPortsKey);
         var http = await GetSettingAsync(HttpPortsKey);
         return new PortLists(
             Ports.Parse(string.IsNullOrWhiteSpace(scan) ? DefaultScanPorts : scan),
-            Ports.Parse(string.IsNullOrWhiteSpace(vnc) ? DefaultVncPorts : vnc),
             Ports.Parse(string.IsNullOrWhiteSpace(http) ? DefaultHttpPorts : http));
     }
 
@@ -59,16 +52,14 @@ public class DeviceService
     private IpDto MapIp(DeviceIpAddress i, PortLists ports, string? mac = null)
     {
         var open = ParseOpenPorts(i.OpenPorts);
-        var vncPort = open.FirstOrDefault(p => ports.Vnc.Contains(p));
         var httpPort = open.FirstOrDefault(p => ports.Http.Contains(p));
         string? httpUrl = httpPort == 0 ? null : $"{(httpPort is 443 or 8443 ? "https" : "http")}://{i.IpAddress}:{httpPort}";
         return new IpDto(
             i.Id, i.IpAddress, i.SubnetId, i.Subnet?.Network, i.Source, i.AddedAt, i.LastSeenAt,
             IsOnline(i.LastSeenAt),
-            vncPort == 0 ? null : vncPort,
             httpUrl,
             string.IsNullOrEmpty(i.OpenPorts) ? null : i.OpenPorts,
-            i.Thumbnail != null, "", null, mac);
+            "", null, mac);
     }
 
     /// <summary>Groups MAC rows into logical devices: rows sharing a GroupKey are one device; ungrouped rows stand alone.</summary>
@@ -82,7 +73,6 @@ public class DeviceService
     {
         var first = members.OrderBy(m => m.Id).First();
         var name = members.Select(m => m.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
-        var vnc = members.Select(m => m.VncPassword).FirstOrDefault(v => !string.IsNullOrEmpty(v));
         var ips = members.SelectMany(m => m.IpAddresses.Select(i => MapIp(i, ports, m.Mac)))
             .OrderBy(i => IpNet.ToUint(i.IpAddress))
             .ToList();
@@ -91,7 +81,6 @@ public class DeviceService
             first.Mac,
             _oui.VendorForMac(first.Mac),
             name,
-            vnc,
             members.Any(m => m.IsHidden),
             members.Any(m => m.IsDeleted),
             members.Min(m => m.CreatedAt),
@@ -336,7 +325,7 @@ public class DeviceService
         foreach (var device in members)
         {
             device.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
-            await _peer.FanOutDeviceUpdateAsync(device.Mac, device.Name, null, null);
+            await _peer.FanOutDeviceUpdateAsync(device.Mac, device.Name, null);
         }
         await _db.SaveChangesAsync();
     }
@@ -391,7 +380,7 @@ public class DeviceService
             ?? throw new InvalidOperationException("Device not found.");
         device.IsHidden = hidden;
         await _db.SaveChangesAsync();
-        await _peer.FanOutDeviceUpdateAsync(device.Mac, null, hidden, null);
+        await _peer.FanOutDeviceUpdateAsync(device.Mac, null, hidden);
     }
 
     /// <summary>Moves a device to the recycle bin. Only allowed while the device is offline.</summary>
@@ -506,41 +495,6 @@ public class DeviceService
         await _db.SaveChangesAsync();
     }
 
-    public async Task SetVncPasswordAsync(int deviceId, string? password)
-    {
-        var members = (await GetGroupByIdAsync(deviceId)).Where(d => !d.IsDeleted).ToList();
-        if (members.Count == 0) throw new InvalidOperationException("Device not found.");
-        foreach (var device in members)
-        {
-            device.VncPassword = string.IsNullOrEmpty(password) ? null : password;
-            await _peer.FanOutDeviceUpdateAsync(device.Mac, null, null, device.VncPassword);
-        }
-        await _db.SaveChangesAsync();
-    }
-
-    /// <summary>Info needed by the noVNC console page (device-specific password wins over the configured default).</summary>
-    public async Task<VncConsoleInfo?> GetVncConsoleInfoAsync(int ipId)
-    {
-        var row = await _db.DeviceIpAddresses.AsNoTracking().Include(i => i.Device).FirstOrDefaultAsync(i => i.Id == ipId);
-        if (row == null || row.Device.IsDeleted) return null;
-        var fallback = await GetSettingAsync(DefaultVncPasswordKey);
-        return new VncConsoleInfo(row.Id, row.DeviceId, row.IpAddress, row.VncPort ?? 5900, row.Device.VncPassword ?? fallback);
-    }
-
-    /// <summary>Captures a fresh VNC thumbnail for one IP right now. Returns false if there is no VNC server or capture failed.</summary>
-    public async Task<bool> RefreshThumbnailAsync(int ipId)
-    {
-        var row = await _db.DeviceIpAddresses.Include(i => i.Device).FirstOrDefaultAsync(i => i.Id == ipId);
-        if (row == null || row.Device.IsDeleted || row.VncPort == null) return false;
-        var fallback = await GetSettingAsync(DefaultVncPasswordKey);
-        var png = await _vnc.CaptureAsync(row.IpAddress, row.VncPort.Value, row.Device.VncPassword ?? fallback, 8000, CancellationToken.None);
-        if (png == null) return false;
-        row.Thumbnail = png;
-        row.ThumbnailAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
-        return true;
-    }
-
     /// <summary>Removes a subnet. Device IPs are kept (they just lose their subnet association).</summary>
     public async Task RemoveSubnetAsync(int subnetId)
     {
@@ -561,10 +515,10 @@ public class DeviceService
         foreach (var dev in members)
         {
             dev.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
-            await _peer.FanOutDeviceUpdateAsync(dev.Mac, dev.Name, null, null);
+            await _peer.FanOutDeviceUpdateAsync(dev.Mac, dev.Name, null);
         }
         if (members.Count > 0) await _db.SaveChangesAsync();
-        else await _peer.FanOutDeviceUpdateAsync(mac, name, null, null);
+        else await _peer.FanOutDeviceUpdateAsync(mac, name, null);
     }
 
     public async Task SetHiddenByMacAsync(string mac, bool hidden)
@@ -573,22 +527,10 @@ public class DeviceService
         foreach (var dev in members)
         {
             dev.IsHidden = hidden;
-            await _peer.FanOutDeviceUpdateAsync(dev.Mac, null, hidden, null);
+            await _peer.FanOutDeviceUpdateAsync(dev.Mac, null, hidden);
         }
         if (members.Count > 0) await _db.SaveChangesAsync();
-        else await _peer.FanOutDeviceUpdateAsync(mac, null, hidden, null);
-    }
-
-    public async Task SetVncPasswordByMacAsync(string mac, string? password)
-    {
-        var members = (await GetGroupByMacAsync(mac)).Where(d => !d.IsDeleted).ToList();
-        foreach (var dev in members)
-        {
-            dev.VncPassword = string.IsNullOrWhiteSpace(password) ? null : password;
-            await _peer.FanOutDeviceUpdateAsync(dev.Mac, null, null, dev.VncPassword);
-        }
-        if (members.Count > 0) await _db.SaveChangesAsync();
-        else await _peer.FanOutDeviceUpdateAsync(mac, null, null, password);
+        else await _peer.FanOutDeviceUpdateAsync(mac, null, hidden);
     }
 
     public async Task DeleteByMacAsync(string mac)
@@ -635,7 +577,7 @@ public class DeviceService
 
     /// <summary>
     /// Merges the devices containing macA and macB into one logical device (all their MACs
-    /// and IPs). The first non-empty name/hidden/VNC-password wins and is applied to all rows.
+    /// and IPs). The first non-empty name wins; hidden is OR-ed across all rows.
     /// Synced to all connected peer sites.
     /// </summary>
     public Task MergeByMacAsync(string macA, string macB) =>
@@ -664,13 +606,11 @@ public class DeviceService
         var key = members.Select(m => m.GroupKey).FirstOrDefault(k => k != null) ?? Guid.NewGuid().ToString("N");
         var name = members.Select(m => m.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
         var hidden = members.Any(m => m.IsHidden);
-        var vnc = members.Select(m => m.VncPassword).FirstOrDefault(v => !string.IsNullOrEmpty(v));
         foreach (var m in members)
         {
             m.GroupKey = key;
             m.Name = name;
             m.IsHidden = hidden;
-            m.VncPassword = vnc;
         }
         await _db.SaveChangesAsync();
         await _peer.FanOutMergeAsync(key, allMacs, name);
@@ -731,7 +671,7 @@ public class DeviceService
     }
 
     private DeviceDto MapRemote(RemoteDeviceDto rd, PeerSnapshot snap, PortLists ports) =>
-        new(0, rd.Mac, _oui.VendorForMac(rd.Mac), rd.Name, null, rd.IsHidden, false,
+        new(0, rd.Mac, _oui.VendorForMac(rd.Mac), rd.Name, rd.IsHidden, false,
             DateTime.UtcNow, null, rd.LastSeenAt, rd.Ips.Any(i => i.Online),
             rd.Ips.Select(i =>
             {
@@ -739,9 +679,9 @@ public class DeviceService
                     : i.OpenPorts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(int.Parse).ToArray();
                 var httpPort = open.FirstOrDefault(p => ports.Http.Contains(p));
                 return new IpDto(i.Id, i.IpAddress, null, i.Network, Enum.Parse<IpSource>(i.Source),
-                    DateTime.UtcNow, i.LastSeenAt, i.Online, i.VncPort,
+                    DateTime.UtcNow, i.LastSeenAt, i.Online,
                     httpPort == 0 ? null : $"{(httpPort is 443 or 8443 ? "https" : "http")}://{i.IpAddress}:{httpPort}",
-                    i.OpenPorts, false, snap.SiteUrl, snap.SiteName, i.Mac ?? rd.Mac);
+                    i.OpenPorts, snap.SiteUrl, snap.SiteName, i.Mac ?? rd.Mac);
             }).ToList(),
             snap.SiteName,
             null,

@@ -9,7 +9,6 @@
             <SortTh Column="site" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Site</SortTh>
             <SortTh Column="mac" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">MAC</SortTh>
             <SortTh Column="vendor" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Vendor</SortTh>
-            <th>Screen</th>
             <SortTh Column="ips" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">IP addresses</SortTh>
             <SortTh Column="lastseen" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Last seen</SortTh>
             <SortTh Column="status" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Status</SortTh>
@@ -47,23 +46,12 @@
             </td>
             <td>@(d.Vendor ?? "—")</td>
             <td>
-                @{ var thumb = d.IpAddresses.FirstOrDefault(i => i.HasThumbnail); }
-                @if (thumb != null)
-                {
-                    <a href="@(thumb.SiteBaseUrl)/console/@thumb.Id" title="Open VNC console" target="@(thumb.SiteBaseUrl == "" ? null : "_blank")"><img src="@(thumb.SiteBaseUrl)/thumbnail/@thumb.Id" style="height:54px; border-radius:4px; border:1px solid var(--border);" alt="screen" /></a>
-                }
-            </td>
-            <td>
                 @foreach (var ip in d.IpAddresses)
                 {
                     <span class="ipchip @(ip.Online ? "online" : "offline")" title="@IpTitle(ip)">@ip.IpAddress@(ip.SiteBaseUrl == "" ? "" : $" ({SiteShort(ip)})")</span>
                     @if (ip.HttpUrl != null)
                     {
                         <a class="btn small" href="@ip.HttpUrl" target="_blank" rel="noopener" title="Open web interface in a new tab (@ip.HttpUrl)">Web</a>
-                    }
-                    @if (ip.VncPort != null)
-                    {
-                        <a class="btn small" href="@(ip.SiteBaseUrl)/console/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="Open VNC console (port @ip.VncPort)">VNC</a>
                     }
                     @if (!string.IsNullOrEmpty(ip.OpenPorts))
                     {
@@ -131,8 +119,7 @@
     {
         var source = ip.Source == IpSource.Manual ? "manual" : "discovered";
         var ports = ip.OpenPorts != null ? " — open ports: " + ip.OpenPorts : "";
-        var vnc = ip.VncPort != null ? " — VNC on port " + ip.VncPort : "";
-        return source + ports + vnc;
+        return source + ports;
     }
 
     private static string Fmt(DateTime? t) => t.HasValue ? t.Value.ToLocalTime().ToString("g") : "never";

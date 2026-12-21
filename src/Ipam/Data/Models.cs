@@ -42,7 +42,6 @@ public class Device
     // Null = standalone device. IPs always reference the MAC row, never the group.
     public string? GroupKey { get; set; }
     public string? Name { get; set; } // null/empty = unnamed (discovered but not named yet)
-    public string? VncPassword { get; set; } // device-specific VNC password (falls back to the configured default)
     public bool IsHidden { get; set; }
     public bool IsDeleted { get; set; } // recycle bin
     public DateTime? DeletedAt { get; set; }
@@ -72,10 +71,6 @@ public class DeviceIpAddress
     public bool OwnerDeleted { get; set; }
     public DateTime AddedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastSeenAt { get; set; }
-    // VNC support: detected port + periodically refreshed framebuffer thumbnail
-    public int? VncPort { get; set; }
-    public byte[]? Thumbnail { get; set; }
-    public DateTime? ThumbnailAt { get; set; }
     // Comma-separated list of open TCP ports found by the port scanner (e.g. "22,80,443,5900")
     public string? OpenPorts { get; set; }
 }
