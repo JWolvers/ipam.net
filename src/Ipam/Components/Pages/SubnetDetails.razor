@@ -1,7 +1,7 @@
 @page "/subnet/n/{Key}"
 @inject DeviceService Devices
 @inject DiscoveryCoordinator Discovery
-@inject IpamSettings Settings
+@inject UiState Ui
 @implements IDisposable
 
 <PageTitle>Subnet</PageTitle>
@@ -12,28 +12,7 @@
 }
 else
 {
-    <h1>@model.Subnet.Name <code>@model.Subnet.Network</code></h1>
-    <p class="muted">
-        Sites with this subnet:
-        @foreach (var s in model.Subnet.Sites)
-        {
-            <span class="badge">@s</span>
-        }
-        @if (model.LocalSubnetId != null)
-        {
-            <span> · Last scan: @Fmt(Discovery.Info.LastScanAt) (@Discovery.Info.LastScanMs ms, @Discovery.Info.LastOnline online)</span>
-            <span> · auto-scan every @Settings.PollIntervalSeconds s</span>
-        }
-        @if (!string.IsNullOrEmpty(Discovery.Info.LastError))
-        {
-            <span class="badge offline">scan error: @Discovery.Info.LastError</span>
-        }
-    </p>
-    @if (model.LocalSubnetId != null)
-    {
-        <p><button class="btn primary" @onclick="ScanNow" disabled="@scanning">@(scanning ? "Scanning…" : "Scan now")</button></p>
-    }
-    else
+    @if (model.LocalSubnetId == null)
     {
         <p class="muted">This subnet belongs to a peer site — scanning and unclaimed IPs are managed there.</p>
     }
@@ -222,8 +201,23 @@ else
             claimName = model.Unclaimed.ToDictionary(u => u.Ip, _ => "");
             claimDev = model.Unclaimed.ToDictionary(u => u.Ip, _ => "");
             rename = model.Unnamed.ToDictionary(d => d.Mac, d => d.Name ?? "");
+            Ui.SetToolbar($"{model.Subnet.Name}  {model.Subnet.Network}",
+                model.LocalSubnetId != null ? ToolbarActions : null, StatusSites);
         }
     }
+
+    private RenderFragment ToolbarActions => @<div class="toolbar-actions">
+        <button class="btn icon primary" @onclick="ScanNow" disabled="@scanning"
+                title="@(scanning ? "Scanning…" : "Scan now (ping sweep + ARP + port scan)")"><i class="bx bx-radar"></i></button>
+    </div>;
+
+    private RenderFragment? StatusSites => model == null ? null : @<span>
+        Sites with this subnet:
+        @foreach (var s in model.Subnet.Sites)
+        {
+            <span class="badge">@s</span>
+        }
+    </span>;
 
     private async Task CreateFromIp(string ip)
     {
@@ -259,6 +253,7 @@ else
         {
             scanning = false;
             await Load();
+            Ui.Refresh();
             StateHasChanged();
         }
     }

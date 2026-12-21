@@ -1,10 +1,56 @@
 @inherits LayoutComponentBase
+@inject UiState Ui
+@inject DiscoveryCoordinator Discovery
+@inject IpamSettings Settings
+@implements IDisposable
 
 <div class="mobile-note">This site is designed for desktop — on a small screen some features may be cramped.</div>
 <div class="mobile-note urgent">Your screen is too small — please use a desktop or laptop for this app.</div>
 <div class="page">
     <NavMenu />
-    <main class="content">
-        @Body
-    </main>
+    <div class="main-col">
+        <header class="toolbar">
+            <span class="toolbar-title">@Ui.Title</span>
+            <span class="spacer"></span>
+            @Ui.Actions
+        </header>
+        <main class="content">
+            @Body
+        </main>
+        <footer class="statusbar">
+            @if (Ui.StatusExtra != null)
+            {
+                @Ui.StatusExtra
+                <span class="sep">·</span>
+            }
+            <span>Last scan: @Fmt(Discovery.Info.LastScanAt) (@Discovery.Info.LastScanMs ms, @Discovery.Info.LastOnline online)</span>
+            <span class="sep">·</span>
+            <span>auto-scan every @Settings.PollIntervalSeconds s</span>
+            @if (!string.IsNullOrEmpty(Discovery.Info.LastError))
+            {
+                <span class="badge offline">scan error: @Discovery.Info.LastError</span>
+            }
+        </footer>
+    </div>
 </div>
+
+@code {
+    private Timer? _timer;
+
+    protected override void OnInitialized()
+    {
+        Ui.Changed += OnUiChanged;
+        // refresh the status bar (last scan info) periodically
+        _timer = new Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    private void OnUiChanged() => InvokeAsync(StateHasChanged);
+
+    private static string Fmt(DateTime? t) => t.HasValue ? t.Value.ToLocalTime().ToString("g") : "never";
+
+    public void Dispose()
+    {
+        Ui.Changed -= OnUiChanged;
+        _timer?.Dispose();
+    }
+}

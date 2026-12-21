@@ -32,6 +32,7 @@ builder.Services.AddDbContext<IpamDbContext>(o => o.UseSqlite($"Data Source={set
 
 builder.Services.AddScoped<DeviceService>();
 builder.Services.AddScoped<AdminAuthState>();
+builder.Services.AddScoped<UiState>();
 builder.Services.AddSingleton<PingService>();
 builder.Services.AddSingleton<ArpTableService>();
 builder.Services.AddSingleton<OuiLookupService>();

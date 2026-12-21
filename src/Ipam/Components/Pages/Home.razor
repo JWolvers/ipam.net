@@ -1,11 +1,11 @@
 @page "/"
 @inject DeviceService Devices
 @inject NavigationManager Nav
+@inject DiscoveryCoordinator Discovery
+@inject UiState Ui
 @implements IDisposable
 
 <PageTitle>Dashboard</PageTitle>
-
-<h1>Dashboard</h1>
 
 @if (!string.IsNullOrEmpty(error))
 {
@@ -148,8 +148,6 @@ else
     </table></div>
 }
 
-<button class="fab" title="Add device manually" @onclick="() => showAdd = true"><i class="bx bx-plus"></i></button>
-
 @if (showAdd)
 {
     <div class="modal-overlay" @onclick="() => showAdd = false">
@@ -211,6 +209,30 @@ else
         claimMac = model.UnclaimedIps.ToDictionary(u => u.Ip, _ => "");
         claimName = model.UnclaimedIps.ToDictionary(u => u.Ip, _ => "");
         claimDev = model.UnclaimedIps.ToDictionary(u => u.Ip, _ => "");
+        Ui.SetToolbar("Dashboard", ToolbarActions);
+    }
+
+    private bool scanning;
+
+    private RenderFragment ToolbarActions => @<div class="toolbar-actions">
+        <button class="btn icon primary" @onclick="ScanNow" disabled="@scanning"
+                title="@(scanning ? "Scanning…" : "Scan now (ping sweep + ARP + port scan)")"><i class="bx bx-radar"></i></button>
+        <button class="btn icon" @onclick="() => showAdd = true" title="Add device manually"><i class="bx bx-plus"></i></button>
+    </div>;
+
+    private async Task ScanNow()
+    {
+        scanning = true;
+        error = null;
+        try { await Discovery.RunScanAsync(); }
+        catch (Exception ex) { error = ex.Message; }
+        finally
+        {
+            scanning = false;
+            await Load();
+            Ui.Refresh();
+            StateHasChanged();
+        }
     }
 
     private async Task AddDevice()

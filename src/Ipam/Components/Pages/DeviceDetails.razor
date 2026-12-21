@@ -2,6 +2,7 @@
 @inject DeviceService Devices
 @inject NavigationManager Nav
 @inject OuiLookupService Oui
+@inject UiState Ui
 @implements IDisposable
 
 <PageTitle>Device</PageTitle>
@@ -12,8 +13,7 @@
 }
 else
 {
-    <div class="page-head">
-        <h1>@(string.IsNullOrWhiteSpace(device.Name) ? "Unnamed device" : device.Name)</h1>
+    <p>
         <span class="badge @(device.Online ? "online" : "offline")">@(device.Online ? "online" : "offline")</span>
         @if (device.IsHidden)
         {
@@ -22,19 +22,9 @@ else
         @if (device.IsDeleted)
         {
             <span class="badge offline">in recycle bin</span>
-        }
-        <span class="spacer"></span>
-        @if (!device.IsDeleted)
-        {
-            <button class="btn small" @onclick="ToggleHide">@(device.IsHidden ? "Unhide device" : "Hide device")</button>
-            <button class="btn small danger" @onclick="Delete" disabled="@device.Online"
-                    title="@(device.Online ? "Device is online — only offline devices can be removed" : "Move to recycle bin")">Remove device</button>
-        }
-        else
-        {
             <a class="btn small" href="/recyclebin">Open recycle bin</a>
         }
-    </div>
+    </p>
 
     @if (!string.IsNullOrEmpty(error))
     {
@@ -225,8 +215,20 @@ else
         if (device != null)
         {
             name = device.Name ?? "";
+            Ui.SetToolbar(string.IsNullOrWhiteSpace(device.Name) ? $"Unnamed device {device.Mac}" : device.Name,
+                device.IsDeleted ? null : ToolbarActions);
         }
     }
+
+    private RenderFragment ToolbarActions => @<div class="toolbar-actions">
+        <button class="btn icon" @onclick="ToggleHide" title="@(device!.IsHidden ? "Unhide device" : "Hide device")">
+            <i class="bx @(device.IsHidden ? "bx-show" : "bx-hide")"></i>
+        </button>
+        <button class="btn icon danger" @onclick="Delete" disabled="@device!.Online"
+                title="@(device.Online ? "Device is online — only offline devices can be removed" : "Remove device (move to recycle bin)")">
+            <i class="bx bx-trash"></i>
+        </button>
+    </div>;
 
     private IEnumerable<DeviceDto> FilteredCandidates =>
         string.IsNullOrWhiteSpace(mergeSearch)

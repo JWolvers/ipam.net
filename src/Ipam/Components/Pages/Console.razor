@@ -2,6 +2,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject DeviceService Devices
+@inject UiState Ui
 
 <PageTitle>VNC console</PageTitle>
 
@@ -15,7 +16,6 @@ else if (target == null)
 }
 else
 {
-    <h1>VNC console — @target.IpAddress:@target.Port</h1>
     <p>
         <a class="btn small" href="/device/@target.DeviceMac">Back to device</a>
         @if (connected)
@@ -71,6 +71,7 @@ else
         target = await Devices.GetConsoleTargetAsync(IpId, "vnc");
         loaded = true;
         showLogin = target != null; // open the login popup right away
+        Ui.SetToolbar(target == null ? "VNC console" : $"VNC console — {target.IpAddress}:{target.Port}");
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

@@ -3,11 +3,10 @@
 @inject DeviceService Devices
 @inject PeerSyncService Peers
 @inject IpamSettings Settings
+@inject UiState Ui
 @implements IDisposable
 
 <PageTitle>Configuration</PageTitle>
-
-<h1>Configuration</h1>
 
 @if (!authed)
 {
@@ -207,6 +206,7 @@ else
     {
         Auth.Resolve();
         authed = Auth.IsAuthed;
+        Ui.SetToolbar("Configuration");
         if (authed)
         {
             await Load();

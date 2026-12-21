@@ -1,10 +1,9 @@
 @page "/recyclebin"
 @inject DeviceService Devices
+@inject UiState Ui
 @implements IDisposable
 
 <PageTitle>Recycle bin</PageTitle>
-
-<h1>Recycle bin</h1>
 
 @if (!string.IsNullOrEmpty(error))
 {
@@ -74,6 +73,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        Ui.SetToolbar("Recycle bin");
         await Load();
         _timer = new Timer(async _ =>
         {
