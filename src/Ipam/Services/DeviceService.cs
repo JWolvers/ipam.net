@@ -56,7 +56,7 @@ public class DeviceService
             ? Array.Empty<int>()
             : openPorts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(int.Parse).ToArray();
 
-    private IpDto MapIp(DeviceIpAddress i, PortLists ports)
+    private IpDto MapIp(DeviceIpAddress i, PortLists ports, string? mac = null)
     {
         var open = ParseOpenPorts(i.OpenPorts);
         var vncPort = open.FirstOrDefault(p => ports.Vnc.Contains(p));
@@ -68,22 +68,43 @@ public class DeviceService
             vncPort == 0 ? null : vncPort,
             httpUrl,
             string.IsNullOrEmpty(i.OpenPorts) ? null : i.OpenPorts,
-            i.Thumbnail != null);
+            i.Thumbnail != null, "", null, mac);
     }
 
-    private DeviceDto Map(Device d, PortLists ports) => new(
-        d.Id,
-        d.Mac,
-        _oui.VendorForMac(d.Mac),
-        d.Name,
-        d.VncPassword,
-        d.IsHidden,
-        d.IsDeleted,
-        d.CreatedAt,
-        d.DeletedAt,
-        d.LastSeenAt,
-        d.IpAddresses.Any(i => IsOnline(i.LastSeenAt)),
-        d.IpAddresses.OrderBy(i => IpNet.ToUint(i.IpAddress)).Select(i => MapIp(i, ports)).ToList());
+    /// <summary>Groups MAC rows into logical devices: rows sharing a GroupKey are one device; ungrouped rows stand alone.</summary>
+    private static List<List<Device>> GroupRows(List<Device> rows) =>
+        rows.GroupBy(d => d.GroupKey ?? ("mac:" + d.Mac))
+            .Select(g => g.OrderBy(d => d.Id).ToList())
+            .ToList();
+
+    /// <summary>Maps one logical device (a MAC row or a merged group of rows) to a DTO. IPs keep their owning MAC.</summary>
+    private DeviceDto MapGroup(List<Device> members, PortLists ports)
+    {
+        var first = members.OrderBy(m => m.Id).First();
+        var name = members.Select(m => m.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+        var vnc = members.Select(m => m.VncPassword).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        var ips = members.SelectMany(m => m.IpAddresses.Select(i => MapIp(i, ports, m.Mac)))
+            .OrderBy(i => IpNet.ToUint(i.IpAddress))
+            .ToList();
+        return new DeviceDto(
+            first.Id,
+            first.Mac,
+            _oui.VendorForMac(first.Mac),
+            name,
+            vnc,
+            members.Any(m => m.IsHidden),
+            members.Any(m => m.IsDeleted),
+            members.Min(m => m.CreatedAt),
+            members.Where(m => m.IsDeleted).Select(m => m.DeletedAt).OrderByDescending(x => x).FirstOrDefault(),
+            members.Select(m => m.LastSeenAt).Where(v => v.HasValue).OrderByDescending(v => v).FirstOrDefault(),
+            ips.Any(i => i.Online),
+            ips,
+            null,
+            null,
+            members.Select(m => m.Mac).ToList());
+    }
+
+    private DeviceDto Map(Device d, PortLists ports) => MapGroup(new List<Device> { d }, ports);
 
     private static bool IsUnnamed(DeviceDto d) => string.IsNullOrWhiteSpace(d.Name);
 
@@ -101,6 +122,24 @@ public class DeviceService
             if (!sites.Contains(name!)) sites.Add(name!);
         if (d.SiteName != null && !sites.Contains(d.SiteName)) sites.Add(d.SiteName);
         return sites;
+    }
+
+    /// <summary>All MAC rows of the logical device that contains this MAC (or just the row when ungrouped).</summary>
+    private async Task<List<Device>> GetGroupByMacAsync(string mac)
+    {
+        var row = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac);
+        if (row == null) return new List<Device>();
+        if (row.GroupKey == null) return new List<Device> { row };
+        return await _db.Devices.Where(d => d.GroupKey == row.GroupKey).ToListAsync();
+    }
+
+    /// <summary>All MAC rows of the logical device that contains this row id.</summary>
+    private async Task<List<Device>> GetGroupByIdAsync(int id)
+    {
+        var row = await _db.Devices.FirstOrDefaultAsync(d => d.Id == id);
+        if (row == null) return new List<Device>();
+        if (row.GroupKey == null) return new List<Device> { row };
+        return await _db.Devices.Where(d => d.GroupKey == row.GroupKey).ToListAsync();
     }
 
     private async Task<List<Device>> LoadDevices(bool includeDeleted) =>
@@ -168,7 +207,15 @@ public class DeviceService
         var devices = await LoadDevices(includeDeleted: false);
         var subnets = await _db.Subnets.AsNoTracking().ToListAsync();
         var ports = await GetPortListsAsync();
-        var dtos = devices.Select(d => Map(d, ports)).ToList();
+        var groups = GroupRows(devices);
+        var dtos = new List<DeviceDto>();
+        var dtoByMember = new Dictionary<int, DeviceDto>();
+        foreach (var g in groups)
+        {
+            var dto = MapGroup(g, ports);
+            dtos.Add(dto);
+            foreach (var m in g) dtoByMember[m.Id] = dto;
+        }
 
         var unnamed = dtos
             .Where(d => IsUnnamed(d) && !d.IsHidden && d.IpAddresses.Count > 0)
@@ -186,7 +233,7 @@ public class DeviceService
                 .Select(i => i.DeviceId)
                 .Distinct()
                 .ToList();
-            var devDtos = dtos.Where(d => devIds.Contains(d.Id)).ToList();
+            var devDtos = devIds.Select(id => dtoByMember[id]).Distinct().ToList();
             var unclaimedCount = unclaimed.Count(ip => IpNet.Contains(s.Network, ip));
             stats.Add(new SubnetStatDto(s.Id, s.Name, s.Network, devDtos.Count, devDtos.Count(d => d.Online), devDtos.Count(IsUnnamed), unclaimedCount, IpNet.SubnetKey(s.Network), new List<string> { LocalSiteName() }));
         }
@@ -200,11 +247,11 @@ public class DeviceService
         var subnet = await _db.Subnets.AsNoTracking().FirstOrDefaultAsync(s => s.Id == subnetId);
         if (subnet == null) return null;
 
-        var devices = (await LoadDevices(includeDeleted: false))
-            .Where(d => d.IpAddresses.Any(i => i.SubnetId == subnetId))
-            .ToList();
         var ports = await GetPortListsAsync();
-        var dtos = devices.Select(d => Map(d, ports)).ToList();
+        var devices = GroupRows(await LoadDevices(includeDeleted: false))
+            .Where(g => g.Any(m => m.IpAddresses.Any(i => i.SubnetId == subnetId)))
+            .ToList();
+        var dtos = devices.Select(g => MapGroup(g, ports)).ToList();
 
         var unnamed = dtos.Where(d => IsUnnamed(d) && !d.IsHidden).OrderByDescending(d => d.LastSeenAt).ToList();
         var online = dtos.Where(d => !IsUnnamed(d) && !d.IsHidden && d.Online).OrderBy(d => d.Name).ToList();
@@ -225,19 +272,25 @@ public class DeviceService
 
     public async Task<DeviceDto?> GetDeviceAsync(int id)
     {
-        var d = await _db.Devices
-            .AsNoTracking()
-            .Include(x => x.IpAddresses).ThenInclude(i => i.Subnet)
-            .FirstOrDefaultAsync(x => x.Id == id);
+        var d = await _db.Devices.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
         if (d == null) return null;
-        return Map(d, await GetPortListsAsync());
+        var members = d.GroupKey == null
+            ? await _db.Devices.AsNoTracking().Include(x => x.IpAddresses).ThenInclude(i => i.Subnet)
+                .Where(x => x.Id == id).ToListAsync()
+            : await _db.Devices.AsNoTracking().Include(x => x.IpAddresses).ThenInclude(i => i.Subnet)
+                .Where(x => x.GroupKey == d.GroupKey).ToListAsync();
+        return MapGroup(members, await GetPortListsAsync());
     }
 
     public async Task<List<DeviceDto>> GetRecycleBinAsync()
     {
         var devices = await LoadDevices(includeDeleted: true);
         var ports = await GetPortListsAsync();
-        return devices.Where(d => d.IsDeleted).Select(d => Map(d, ports)).OrderByDescending(d => d.DeletedAt).ToList();
+        return GroupRows(devices)
+            .Where(g => g.Any(d => d.IsDeleted))
+            .Select(g => MapGroup(g, ports))
+            .OrderByDescending(d => d.DeletedAt)
+            .ToList();
     }
 
     public async Task<List<Subnet>> GetSubnetsAsync() =>
@@ -268,11 +321,14 @@ public class DeviceService
 
     public async Task RenameAsync(int deviceId, string? name)
     {
-        var device = await _db.Devices.FirstOrDefaultAsync(d => d.Id == deviceId && !d.IsDeleted)
-            ?? throw new InvalidOperationException("Device not found.");
-        device.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        var members = (await GetGroupByIdAsync(deviceId)).Where(d => !d.IsDeleted).ToList();
+        if (members.Count == 0) throw new InvalidOperationException("Device not found.");
+        foreach (var device in members)
+        {
+            device.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+            await _peer.FanOutDeviceUpdateAsync(device.Mac, device.Name, null, null);
+        }
         await _db.SaveChangesAsync();
-        await _peer.FanOutDeviceUpdateAsync(device.Mac, device.Name, null, null);
     }
 
     public async Task<IpDto> AddIpAsync(int deviceId, string ip, int? subnetId = null)
@@ -307,7 +363,7 @@ public class DeviceService
         await _db.SaveChangesAsync();
         await _db.Entry(row).Reference(i => i.Subnet).LoadAsync();
         await _peer.FanOutIpAddAsync(device.Mac, ip);
-        return MapIp(row, await GetPortListsAsync());
+        return MapIp(row, await GetPortListsAsync(), device.Mac);
     }
 
     public async Task RemoveIpAsync(int deviceId, int ipId)
@@ -331,44 +387,55 @@ public class DeviceService
     /// <summary>Moves a device to the recycle bin. Only allowed while the device is offline.</summary>
     public async Task DeleteAsync(int deviceId)
     {
-        var device = await _db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Id == deviceId && !d.IsDeleted)
-            ?? throw new InvalidOperationException("Device not found.");
-        if (device.IpAddresses.Any(i => IsOnline(i.LastSeenAt)))
+        var members = await GetGroupByIdAsync(deviceId);
+        var active = members.Where(d => !d.IsDeleted).ToList();
+        if (active.Count == 0) throw new InvalidOperationException("Device not found.");
+        var allIps = active.SelectMany(d => d.IpAddresses).ToList();
+        if (allIps.Any(i => IsOnline(i.LastSeenAt)))
             throw new InvalidOperationException("Device is currently online. Only offline devices can be removed.");
-        device.IsDeleted = true;
-        device.DeletedAt = DateTime.UtcNow;
-        foreach (var ip in device.IpAddresses)
-            ip.OwnerDeleted = true;
+        foreach (var device in active)
+        {
+            device.IsDeleted = true;
+            device.DeletedAt = DateTime.UtcNow;
+            foreach (var ip in device.IpAddresses)
+                ip.OwnerDeleted = true;
+            await _peer.FanOutDeleteAsync(device.Mac);
+        }
         await _db.SaveChangesAsync();
-        await _peer.FanOutDeleteAsync(device.Mac);
     }
 
     public async Task RestoreAsync(int deviceId)
     {
-        var device = await _db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Id == deviceId && d.IsDeleted)
-            ?? throw new InvalidOperationException("Device not found in recycle bin.");
-        foreach (var ip in device.IpAddresses)
+        var members = (await GetGroupByIdAsync(deviceId)).Where(d => d.IsDeleted).ToList();
+        if (members.Count == 0) throw new InvalidOperationException("Device not found in recycle bin.");
+        foreach (var device in members)
         {
-            var conflict = await _db.DeviceIpAddresses.Include(i => i.Device)
-                .FirstOrDefaultAsync(i => i.IpAddress == ip.IpAddress && !i.OwnerDeleted && i.DeviceId != device.Id);
-            if (conflict != null)
-                throw new IpConflictException(
-                    $"IP {ip.IpAddress} is now assigned to {Describe(conflict.Device)}. Remove it there before restoring this device.");
+            foreach (var ip in device.IpAddresses)
+            {
+                var conflict = await _db.DeviceIpAddresses.Include(i => i.Device)
+                    .FirstOrDefaultAsync(i => i.IpAddress == ip.IpAddress && !i.OwnerDeleted && i.DeviceId != device.Id);
+                if (conflict != null)
+                    throw new IpConflictException(
+                        $"IP {ip.IpAddress} is now assigned to {Describe(conflict.Device)}. Remove it there before restoring this device.");
+            }
+            device.IsDeleted = false;
+            device.DeletedAt = null;
+            foreach (var ip in device.IpAddresses)
+                ip.OwnerDeleted = false;
         }
-        device.IsDeleted = false;
-        device.DeletedAt = null;
-        foreach (var ip in device.IpAddresses)
-            ip.OwnerDeleted = false;
         await _db.SaveChangesAsync();
     }
 
     /// <summary>Permanently deletes a device from the recycle bin.</summary>
     public async Task PurgeAsync(int deviceId)
     {
-        var device = await _db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Id == deviceId && d.IsDeleted)
-            ?? throw new InvalidOperationException("Device not found in recycle bin.");
-        _db.DeviceIpAddresses.RemoveRange(device.IpAddresses);
-        _db.Devices.Remove(device);
+        var members = (await GetGroupByIdAsync(deviceId)).Where(d => d.IsDeleted).ToList();
+        if (members.Count == 0) throw new InvalidOperationException("Device not found in recycle bin.");
+        foreach (var device in members)
+        {
+            _db.DeviceIpAddresses.RemoveRange(device.IpAddresses);
+            _db.Devices.Remove(device);
+        }
         await _db.SaveChangesAsync();
     }
 
@@ -431,11 +498,14 @@ public class DeviceService
 
     public async Task SetVncPasswordAsync(int deviceId, string? password)
     {
-        var device = await _db.Devices.FirstOrDefaultAsync(d => d.Id == deviceId && !d.IsDeleted)
-            ?? throw new InvalidOperationException("Device not found.");
-        device.VncPassword = string.IsNullOrEmpty(password) ? null : password;
+        var members = (await GetGroupByIdAsync(deviceId)).Where(d => !d.IsDeleted).ToList();
+        if (members.Count == 0) throw new InvalidOperationException("Device not found.");
+        foreach (var device in members)
+        {
+            device.VncPassword = string.IsNullOrEmpty(password) ? null : password;
+            await _peer.FanOutDeviceUpdateAsync(device.Mac, null, null, device.VncPassword);
+        }
         await _db.SaveChangesAsync();
-        await _peer.FanOutDeviceUpdateAsync(device.Mac, null, null, device.VncPassword);
     }
 
     /// <summary>Info needed by the noVNC console page (device-specific password wins over the configured default).</summary>
@@ -477,50 +547,58 @@ public class DeviceService
 
     public async Task RenameByMacAsync(string mac, string? name)
     {
-        var dev = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
-        if (dev != null)
+        var members = (await GetGroupByMacAsync(mac)).Where(d => !d.IsDeleted).ToList();
+        foreach (var dev in members)
         {
             dev.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
-            await _db.SaveChangesAsync();
+            await _peer.FanOutDeviceUpdateAsync(dev.Mac, dev.Name, null, null);
         }
-        await _peer.FanOutDeviceUpdateAsync(mac, name, null, null);
+        if (members.Count > 0) await _db.SaveChangesAsync();
+        else await _peer.FanOutDeviceUpdateAsync(mac, name, null, null);
     }
 
     public async Task SetHiddenByMacAsync(string mac, bool hidden)
     {
-        var dev = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
-        if (dev != null)
+        var members = (await GetGroupByMacAsync(mac)).Where(d => !d.IsDeleted).ToList();
+        foreach (var dev in members)
         {
             dev.IsHidden = hidden;
-            await _db.SaveChangesAsync();
+            await _peer.FanOutDeviceUpdateAsync(dev.Mac, null, hidden, null);
         }
-        await _peer.FanOutDeviceUpdateAsync(mac, null, hidden, null);
+        if (members.Count > 0) await _db.SaveChangesAsync();
+        else await _peer.FanOutDeviceUpdateAsync(mac, null, hidden, null);
     }
 
     public async Task SetVncPasswordByMacAsync(string mac, string? password)
     {
-        var dev = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
-        if (dev != null)
+        var members = (await GetGroupByMacAsync(mac)).Where(d => !d.IsDeleted).ToList();
+        foreach (var dev in members)
         {
             dev.VncPassword = string.IsNullOrWhiteSpace(password) ? null : password;
-            await _db.SaveChangesAsync();
+            await _peer.FanOutDeviceUpdateAsync(dev.Mac, null, null, dev.VncPassword);
         }
-        await _peer.FanOutDeviceUpdateAsync(mac, null, null, password);
+        if (members.Count > 0) await _db.SaveChangesAsync();
+        else await _peer.FanOutDeviceUpdateAsync(mac, null, null, password);
     }
 
     public async Task DeleteByMacAsync(string mac)
     {
-        var dev = await _db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
-        if (dev != null)
+        var members = (await GetGroupByMacAsync(mac)).Where(d => !d.IsDeleted).ToList();
+        if (members.Count == 0)
         {
-            if (dev.IpAddresses.Any(i => IsOnline(i.LastSeenAt)))
-                throw new InvalidOperationException("Device is currently online. Only offline devices can be removed.");
+            await _peer.FanOutDeleteAsync(mac);
+            return;
+        }
+        if (members.SelectMany(d => d.IpAddresses).Any(i => IsOnline(i.LastSeenAt)))
+            throw new InvalidOperationException("Device is currently online. Only offline devices can be removed.");
+        foreach (var dev in members)
+        {
             dev.IsDeleted = true;
             dev.DeletedAt = DateTime.UtcNow;
             foreach (var ip in dev.IpAddresses) ip.OwnerDeleted = true;
-            await _db.SaveChangesAsync();
+            await _peer.FanOutDeleteAsync(dev.Mac);
         }
-        await _peer.FanOutDeleteAsync(mac);
+        await _db.SaveChangesAsync();
     }
 
     public async Task AddIpByMacAsync(string mac, string ip)
@@ -533,40 +611,83 @@ public class DeviceService
 
     public async Task RemoveIpByMacAsync(string mac, string ip)
     {
-        var dev = await _db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
-        if (dev != null)
+        // The IP may belong to any MAC of the (possibly merged) device — the active IP row is unique per site.
+        var row = await _db.DeviceIpAddresses.FirstOrDefaultAsync(i => i.IpAddress == ip && !i.OwnerDeleted);
+        if (row != null)
         {
-            var row = dev.IpAddresses.FirstOrDefault(i => i.IpAddress == ip);
-            if (row != null)
-            {
-                _db.DeviceIpAddresses.Remove(row);
-                await _db.SaveChangesAsync();
-            }
+            _db.DeviceIpAddresses.Remove(row);
+            await _db.SaveChangesAsync();
         }
         await _peer.FanOutIpRemoveAsync(ip);
+    }
+
+    /// <summary>
+    /// Merges the devices containing macA and macB into one logical device (all their MACs
+    /// and IPs). The first non-empty name/hidden/VNC-password wins and is applied to all rows.
+    /// Synced to all connected peer sites.
+    /// </summary>
+    public async Task MergeByMacAsync(string macA, string macB)
+    {
+        macA = IpNet.NormalizeMac(macA);
+        macB = IpNet.NormalizeMac(macB);
+        if (macA == macB) throw new InvalidOperationException("Choose two different MAC addresses.");
+        var groupA = (await GetGroupByMacAsync(macA)).Where(d => !d.IsDeleted).ToList();
+        var groupB = (await GetGroupByMacAsync(macB)).Where(d => !d.IsDeleted).ToList();
+        if (groupA.Count == 0) throw new InvalidOperationException($"No active device with MAC {macA} on this site.");
+        if (groupB.Count == 0) throw new InvalidOperationException($"No active device with MAC {macB} on this site (restore it from the recycle bin first).");
+        var members = groupA.Concat(groupB).DistinctBy(d => d.Mac).ToList();
+        var key = members.Select(m => m.GroupKey).FirstOrDefault(k => k != null) ?? Guid.NewGuid().ToString("N");
+        var name = members.Select(m => m.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+        var hidden = members.Any(m => m.IsHidden);
+        var vnc = members.Select(m => m.VncPassword).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        foreach (var m in members)
+        {
+            m.GroupKey = key;
+            m.Name = name;
+            m.IsHidden = hidden;
+            m.VncPassword = vnc;
+        }
+        await _db.SaveChangesAsync();
+        await _peer.FanOutMergeAsync(key, members.Select(m => m.Mac).ToList(), name);
+    }
+
+    /// <summary>Splits one MAC back out of its merged device (the rest of the group stays merged). Synced to all peers.</summary>
+    public async Task SplitByMacAsync(string mac)
+    {
+        mac = IpNet.NormalizeMac(mac);
+        var row = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac)
+            ?? throw new InvalidOperationException("Device not found.");
+        if (row.GroupKey == null)
+            throw new InvalidOperationException("This MAC is not merged into a device with other MACs.");
+        var key = row.GroupKey;
+        row.GroupKey = null;
+        await _db.SaveChangesAsync();
+        await _peer.FanOutSplitAsync(mac, key);
     }
 
     /// <summary>Local device by MAC, or a merged view of the peer site's device.</summary>
     public async Task<DeviceDto?> GetDeviceByMacAsync(string mac)
     {
-        var local = await _db.Devices.AsNoTracking().Include(d => d.IpAddresses).ThenInclude(i => i.Subnet)
-            .FirstOrDefaultAsync(d => d.Mac == mac);
+        var local = await _db.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.Mac == mac);
         if (local != null)
         {
-            var dto = Map(local, await GetPortListsAsync());
-            foreach (var (site, snap) in await _peer.FetchAllAsync())
-            {
-                var rd = snap?.Devices.FirstOrDefault(d => d.Mac == mac);
-                if (rd != null && snap != null)
-                    dto = dto with { IpAddresses = dto.IpAddresses.Concat(MapRemote(rd, snap, await GetPortListsAsync()).IpAddresses).ToList() };
-            }
-            return dto with { SiteNames = ComputeSiteNames(dto) };
+            var members = local.GroupKey == null
+                ? await _db.Devices.AsNoTracking().Include(d => d.IpAddresses).ThenInclude(i => i.Subnet)
+                    .Where(d => d.Id == local.Id).ToListAsync()
+                : await _db.Devices.AsNoTracking().Include(d => d.IpAddresses).ThenInclude(i => i.Subnet)
+                    .Where(d => d.GroupKey == local.GroupKey).ToListAsync();
+            var merged = await MergeWithPeersAsync(new List<DeviceDto> { MapGroup(members, await GetPortListsAsync()) }, null);
+            return merged.FirstOrDefault();
         }
         foreach (var (site, snap) in await _peer.FetchAllAsync())
         {
-            var rd = snap?.Devices.FirstOrDefault(d => d.Mac == mac);
-            if (rd != null && snap != null)
-                return MapRemote(rd, snap, await GetPortListsAsync());
+            if (snap == null) continue;
+            var rd = snap.Devices.FirstOrDefault(d => d.Mac == mac || (d.Macs != null && d.Macs.Contains(mac)));
+            if (rd != null)
+            {
+                var dto = MapRemote(rd, snap, await GetPortListsAsync());
+                return dto with { SiteNames = ComputeSiteNames(dto) };
+            }
         }
         return null;
     }
@@ -582,9 +703,78 @@ public class DeviceService
                 return new IpDto(i.Id, i.IpAddress, null, i.Network, Enum.Parse<IpSource>(i.Source),
                     DateTime.UtcNow, i.LastSeenAt, i.Online, i.VncPort,
                     httpPort == 0 ? null : $"{(httpPort is 443 or 8443 ? "https" : "http")}://{i.IpAddress}:{httpPort}",
-                    i.OpenPorts, false, snap.SiteUrl, snap.SiteName);
+                    i.OpenPorts, false, snap.SiteUrl, snap.SiteName, i.Mac ?? rd.Mac);
             }).ToList(),
-            snap.SiteName);
+            snap.SiteName,
+            null,
+            (rd.Macs != null && rd.Macs.Count > 0 ? rd.Macs : new List<string> { rd.Mac }));
+
+    /// <summary>
+    /// Merges local device groups with peer devices across sites: any shared MAC unions the
+    /// groups, so a multi-MAC device merged on one site also joins the peer's device that
+    /// shares a MAC. Remote IPs are merged in (filtered to one network when onlyNetwork is set).
+    /// </summary>
+    private async Task<List<DeviceDto>> MergeWithPeersAsync(List<DeviceDto> localDtos, string? onlyNetwork)
+    {
+        var peers = await _peer.FetchAllAsync();
+        var ports = await GetPortListsAsync();
+        var result = localDtos
+            .Select(d => d with { Macs = (d.Macs != null && d.Macs.Count > 0 ? d.Macs : new List<string> { d.Mac }) })
+            .ToList();
+        var byMac = new Dictionary<string, DeviceDto>();
+        foreach (var d in result)
+            foreach (var m in d.Macs!)
+                if (!byMac.ContainsKey(m)) byMac[m] = d;
+
+        foreach (var (site, snap) in peers)
+        {
+            if (snap == null) continue;
+            foreach (var rd in snap.Devices)
+            {
+                var macs = (rd.Macs != null && rd.Macs.Count > 0 ? rd.Macs : new List<string> { rd.Mac }).ToList();
+                if (onlyNetwork != null && !rd.Ips.Any(i => i.Network == onlyNetwork)) continue;
+
+                var matched = macs.Select(m => byMac.TryGetValue(m, out var d) ? d : null)
+                    .OfType<DeviceDto>().Distinct().ToList();
+                var rdto = MapRemote(rd, snap, ports) with { Macs = macs };
+                if (onlyNetwork != null)
+                    rdto = rdto with { IpAddresses = rdto.IpAddresses.Where(i => i.SubnetNetwork == onlyNetwork).ToList() };
+
+                if (matched.Count == 0)
+                {
+                    result.Add(rdto);
+                    foreach (var m in macs) byMac[m] = rdto;
+                    continue;
+                }
+
+                var target = matched[0];
+                var ips = target.IpAddresses.ToList();
+                var allMacs = target.Macs!.ToList();
+                var extras = matched.Skip(1).Append(rdto).ToList();
+                foreach (var extra in extras)
+                {
+                    ips.AddRange(extra.IpAddresses);
+                    foreach (var m in extra.Macs!) if (!allMacs.Contains(m)) allMacs.Add(m);
+                }
+                var lastSeen = new[] { target.LastSeenAt, rdto.LastSeenAt }
+                    .Where(v => v.HasValue).OrderByDescending(v => v).FirstOrDefault();
+                var merged = target with
+                {
+                    IpAddresses = ips,
+                    Macs = allMacs,
+                    Online = target.Online || rdto.Online,
+                    LastSeenAt = lastSeen,
+                    Name = target.Name ?? rdto.Name,
+                    IsHidden = target.IsHidden || rdto.IsHidden,
+                };
+                result[result.IndexOf(target)] = merged;
+                foreach (var m in allMacs) byMac[m] = merged;
+                foreach (var extra in matched.Skip(1))
+                    result.Remove(extra);
+            }
+        }
+        return result.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
+    }
 
     /// <summary>All subnets of all sites merged by network (for the nav menu). No counts.</summary>
     public async Task<List<SubnetStatDto>> GetMergedSubnetListAsync()
@@ -616,32 +806,9 @@ public class DeviceService
         var peers = await _peer.FetchAllAsync();
         var ports = await GetPortListsAsync();
 
-        // merge devices by MAC: local row wins, remote IPs of the same MAC are merged in;
-        // remote-only devices are added with their site
-        var devices = new List<DeviceDto>(local.Devices);
-        var byMac = devices.ToDictionary(d => d.Mac);
-        foreach (var (site, snap) in peers)
-        {
-            if (snap == null) continue;
-            foreach (var rd in snap.Devices)
-            {
-                if (byMac.TryGetValue(rd.Mac, out var existing))
-                {
-                    var remoteIps = MapRemote(rd, snap, ports).IpAddresses;
-                    byMac[rd.Mac] = existing with
-                    {
-                        IpAddresses = existing.IpAddresses.Concat(remoteIps).ToList()
-                    };
-                }
-                else
-                {
-                    var dto = MapRemote(rd, snap, ports);
-                    byMac[rd.Mac] = dto;
-                    devices.Add(dto);
-                }
-            }
-        }
-        devices = byMac.Values.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
+        // merge local device groups with peer devices: shared MACs union the groups,
+        // remote IPs are merged in, remote-only devices are added with their site
+        var devices = await MergeWithPeersAsync(local.Devices, onlyNetwork: null);
 
         // merged subnet cards: one card per unique network, labeled with all sites that have it
         var byNetwork = new Dictionary<string, (List<string> Sites, int LocalId, string Name)>();
@@ -693,35 +860,12 @@ public class DeviceService
             }
         }
 
-        // merged devices: local devices with an IP in this network + remote devices with an IP in it
-        var localDevices = (await LoadDevices(includeDeleted: false))
-            .Where(d => d.IpAddresses.Any(i => i.SubnetId == localSubnet?.Id || (localSubnet == null && IpNet.Contains(network, i.IpAddress))))
+        // merged devices: local device groups with an IP in this network + peer devices with an IP in it
+        var mergedAll = await LoadDevices(includeDeleted: false);
+        var localGroups = GroupRows(mergedAll)
+            .Where(g => g.Any(m => m.IpAddresses.Any(i => i.SubnetId == localSubnet?.Id || (localSubnet == null && IpNet.Contains(network, i.IpAddress)))))
             .ToList();
-        var dtos = localDevices.Select(d => Map(d, ports)).ToList();
-        var byMac = dtos.ToDictionary(d => d.Mac);
-        foreach (var (site, snap) in peers)
-        {
-            if (snap == null) continue;
-            foreach (var rd in snap.Devices.Where(d => d.Ips.Any(i => i.Network == network)))
-            {
-                if (byMac.TryGetValue(rd.Mac, out var existing))
-                {
-                    var remoteIps = MapRemote(rd, snap, ports).IpAddresses
-                        .Where(i => i.SubnetNetwork == network);
-                    byMac[rd.Mac] = existing with
-                    {
-                        IpAddresses = existing.IpAddresses.Concat(remoteIps).ToList()
-                    };
-                }
-                else
-                {
-                    var dto = MapRemote(rd, snap, ports);
-                    byMac[rd.Mac] = dto;
-                    dtos.Add(dto);
-                }
-            }
-        }
-        dtos = byMac.Values.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
+        var dtos = await MergeWithPeersAsync(localGroups.Select(g => MapGroup(g, ports)).ToList(), network);
 
         var unnamed = dtos.Where(d => IsUnnamed(d) && !d.IsHidden).OrderByDescending(d => d.LastSeenAt).ToList();
         var online = dtos.Where(d => !IsUnnamed(d) && !d.IsHidden && d.Online).OrderBy(d => d.Name).ToList();

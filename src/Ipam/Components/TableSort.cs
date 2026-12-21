@@ -37,7 +37,7 @@ public static class DeviceSort
     public static readonly Dictionary<string, Func<Ipam.Data.DeviceDto, IComparable?>> Keys = new()
     {
         ["name"] = d => (d.Name ?? d.Mac).ToLowerInvariant(),
-        ["mac"] = d => d.Mac,
+        ["mac"] = d => string.Join(", ", d.Macs ?? new List<string> { d.Mac }),
         ["vendor"] = d => d.Vendor ?? "",
         ["ips"] = d => d.IpAddresses.Select(i => Ipam.Services.IpNet.ToUint(i.IpAddress)).OrderBy(x => x).FirstOrDefault(),
         ["lastseen"] = d => d.LastSeenAt,

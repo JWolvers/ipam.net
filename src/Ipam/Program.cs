@@ -47,6 +47,9 @@ using (var scope = app.Services.CreateScope())
     db.Database.EnsureCreated();
     // Lightweight schema upgrades for databases created by older versions.
     EnsureColumn(db, "Devices", "VncPassword", "TEXT NULL");
+    EnsureColumn(db, "Devices", "GroupKey", "TEXT NULL");
+    db.Database.ExecuteSqlRaw(
+        "CREATE INDEX IF NOT EXISTS IX_Devices_GroupKey ON Devices(GroupKey);");
     EnsureColumn(db, "DeviceIpAddresses", "VncPort", "INTEGER NULL");
     EnsureColumn(db, "DeviceIpAddresses", "Thumbnail", "BLOB NULL");
     EnsureColumn(db, "DeviceIpAddresses", "ThumbnailAt", "TEXT NULL");

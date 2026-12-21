@@ -1,6 +1,7 @@
 @page "/device/{Mac}"
 @inject DeviceService Devices
 @inject NavigationManager Nav
+@inject OuiLookupService Oui
 @implements IDisposable
 
 <PageTitle>Device</PageTitle>
@@ -24,7 +25,19 @@ else
     }
 
     <table class="kv">
-        <tr><td>MAC</td><td><code>@device.Mac</code></td></tr>
+        <tr><td>MAC</td><td>
+            @{ var macs = device.Macs ?? new List<string> { device.Mac }; }
+            @foreach (var m in macs)
+            {
+                <div>
+                    <code>@m</code>@(Oui.VendorForMac(m) is string v && v != "" ? $" · {v}" : "")
+                    @if (macs.Count > 1 && !device.IsDeleted)
+                    {
+                        <button class="btn small" @onclick="() => Split(m)" title="Split this MAC back into its own separate device">Split</button>
+                    }
+                </div>
+            }
+        </td></tr>
         @if (device.SiteName != null)
         {
             <tr><td>Managed at site</td><td><span class="badge">@device.SiteName</span> (edits are forwarded there)</td></tr>
@@ -57,6 +70,13 @@ else
             }
         </form>
 
+        <h2>Merge with another device</h2>
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="Merge">
+            <input type="text" @bind="mergeMac" placeholder="MAC of the other device, e.g. AA:BB:CC:DD:EE:FF" style="width:280px;" />
+            <button class="btn" type="submit">Merge into this device</button>
+        </form>
+        <p class="muted">Both devices (all their MACs and IP addresses) become one device. The merge is synced to all connected sites.</p>
+
         <h2>VNC password</h2>
         <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveVncPassword">
             <input type="password" @bind="vncPassword" placeholder="device-specific VNC password (empty = use default from Configuration)" />
@@ -71,12 +91,13 @@ else
         else
         {
             <table class="table">
-                <thead><tr><th>IP</th><th>Screen</th><th>Subnet</th><th>Source</th><th>Open ports</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th>IP</th><th>MAC</th><th>Screen</th><th>Subnet</th><th>Source</th><th>Open ports</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var ip in device.IpAddresses)
                 {
                     <tr>
                         <td><code>@ip.IpAddress</code></td>
+                        <td><code>@(ip.Mac ?? "")</code></td>
                         <td>
                             @if (ip.HasThumbnail)
                             {
@@ -133,6 +154,7 @@ else
     private DeviceDto? device;
     private string name = "";
     private string newIp = "";
+    private string mergeMac = "";
     private string vncPassword = "";
     private string? error;
     private Timer? _timer;
@@ -172,6 +194,18 @@ else
             if (!ok) error = "Could not capture a VNC thumbnail (no VNC server reachable or wrong password).";
             await Load();
         }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Merge()
+    {
+        try { error = null; await Devices.MergeByMacAsync(Mac, mergeMac); mergeMac = ""; await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Split(string mac)
+    {
+        try { error = null; await Devices.SplitByMacAsync(mac); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 

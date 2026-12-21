@@ -14,7 +14,8 @@ public record IpDto(
     string? OpenPorts,
     bool HasThumbnail,
     string SiteBaseUrl = "",  // "" = local site; otherwise remote site base URL (for console/thumbnail links)
-    string? SiteName = null);  // display name of the site that owns this IP row (null = local)
+    string? SiteName = null,  // display name of the site that owns this IP row (null = local)
+    string? Mac = null);      // MAC of the device row that owns this IP (IPs are linked to the MAC, not the merged device)
 
 public record VncConsoleInfo(int IpId, int DeviceId, string IpAddress, int Port, string? Password);
 
@@ -32,7 +33,8 @@ public record DeviceDto(
     bool Online,
     List<IpDto> IpAddresses,
     string? SiteName = null,        // null = local device row; otherwise the site that owns the row
-    List<string>? SiteNames = null); // all sites this device has entries at (pills; includes the local site name when local)
+    List<string>? SiteNames = null, // all sites this device has entries at (pills; includes the local site name when local)
+    List<string>? Macs = null);     // all MACs of this logical device (merged multi-MAC device); Mac is the first of these
 
 public record SubnetStatDto(
     int Id,              // local subnet id, or 0 when only remote sites have this network

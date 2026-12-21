@@ -155,6 +155,13 @@ public class DiscoveryCoordinator
     {
         var devices = await db.Devices.Include(d => d.IpAddresses).ToListAsync(ct);
         var byMac = devices.GroupBy(d => d.Mac).ToDictionary(g => g.Key, g => g.First());
+        // logical devices (merged multi-MAC groups): map every member row id -> all member ids
+        var membersOf = new Dictionary<int, HashSet<int>>();
+        foreach (var g in devices.GroupBy(d => d.GroupKey ?? ("mac:" + d.Mac)))
+        {
+            var ids = g.Select(d => d.Id).ToHashSet();
+            foreach (var id in ids) membersOf[id] = ids;
+        }
 
         // create devices for newly seen MACs (never auto-named)
         foreach (var mac in discovered.Values.Distinct())
@@ -217,7 +224,8 @@ public class DiscoveryCoordinator
         {
             if (!discovered.ContainsKey(row.IpAddress) && !online.Contains(row.IpAddress))
             {
-                var onlineElsewhere = ipRows.Any(r2 => r2.DeviceId == row.DeviceId && !r2.OwnerDeleted
+                var siblings = membersOf.GetValueOrDefault(row.DeviceId) ?? new HashSet<int> { row.DeviceId };
+                var onlineElsewhere = ipRows.Any(r2 => siblings.Contains(r2.DeviceId) && !r2.OwnerDeleted
                                                         && r2.Id != row.Id && online.Contains(r2.IpAddress));
                 if (onlineElsewhere)
                 {
@@ -228,16 +236,21 @@ public class DiscoveryCoordinator
             }
         }
 
-        // 4) auto-recycle: an offline device that lost its last IP(s) this scan goes to the recycle bin.
-        foreach (var dev in devices.Where(d => !d.IsDeleted))
+        // 4) auto-recycle: an offline logical device (a MAC row or a merged multi-MAC group)
+        //    that lost its last IP(s) this scan goes to the recycle bin.
+        foreach (var g in devices.Where(d => !d.IsDeleted).GroupBy(d => d.GroupKey ?? ("mac:" + d.Mac)))
         {
-            var activeRows = ipRows.Count(r => r.DeviceId == dev.Id && !r.OwnerDeleted);
-            if (activeRows == 0 && removedFromDevice.ContainsKey(dev.Id))
+            var memberIds = g.Select(d => d.Id).ToHashSet();
+            var activeRows = ipRows.Count(r => memberIds.Contains(r.DeviceId) && !r.OwnerDeleted);
+            if (activeRows == 0 && g.Any(d => removedFromDevice.ContainsKey(d.Id)))
             {
-                dev.IsDeleted = true;
-                dev.DeletedAt = now;
-                foreach (var row in ipRows.Where(r => r.DeviceId == dev.Id))
-                    row.OwnerDeleted = true;
+                foreach (var dev in g)
+                {
+                    dev.IsDeleted = true;
+                    dev.DeletedAt = now;
+                    foreach (var row in ipRows.Where(r => r.DeviceId == dev.Id))
+                        row.OwnerDeleted = true;
+                }
             }
         }
 

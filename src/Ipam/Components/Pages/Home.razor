@@ -123,7 +123,7 @@ else
             <tr>
                 <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)</td>
                 <td>@SitePills(d)</td>
-                <td><code>@d.Mac</code></td>
+                <td>@Macs(d)</td>
                 <td>@(d.Vendor ?? "—")</td>
                 <td>@IpChips(d)</td>
                 <td>@Fmt(d.LastSeenAt)</td>
@@ -252,6 +252,9 @@ else
 
     private static MarkupString IpChips(DeviceDto d) => new(string.Join(" ",
         d.IpAddresses.Select(i => $"<span class=\"ipchip {(i.Online ? "online" : "offline")}\">{i.IpAddress}{(i.SiteBaseUrl == "" ? "" : $" ({new Uri(i.SiteBaseUrl).Host})")}</span>")));
+
+    private static MarkupString Macs(DeviceDto d) => new(string.Join("",
+        (d.Macs ?? new List<string> { d.Mac }).Select(m => $"<div><code>{m}</code></div>")));
 
     private static MarkupString SitePills(DeviceDto d) => new(string.Join(" ",
         (d.SiteNames ?? new List<string>()).Select(s => $"<span class=\"badge manual\">{s}</span>")));

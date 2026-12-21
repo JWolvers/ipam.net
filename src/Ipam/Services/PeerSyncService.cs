@@ -7,8 +7,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Ipam.Services;
 
 // DTOs exchanged over the peer API. Devices are identified by MAC; IPs are site-specific.
-public record RemoteIpDto(int Id, string IpAddress, string? Network, bool Online, DateTime? LastSeenAt, string? OpenPorts, int? VncPort, string Source);
-public record RemoteDeviceDto(string Mac, string? Name, bool IsHidden, DateTime? LastSeenAt, List<RemoteIpDto> Ips);
+public record RemoteIpDto(int Id, string IpAddress, string? Network, bool Online, DateTime? LastSeenAt, string? OpenPorts, int? VncPort, string Source, string? Mac = null);
+// Mac = first MAC of the device; Macs = all MACs when the device is a merged multi-MAC
+// device on the peer (null from older peers = just Mac). GroupKey identifies the merge.
+public record RemoteDeviceDto(string Mac, string? Name, bool IsHidden, DateTime? LastSeenAt, List<RemoteIpDto> Ips,
+    List<string>? Macs = null, string? GroupKey = null);
 public record RemoteSubnetDto(int Id, string Name, string Network);
 public record PeerSnapshot(string SiteName, string SiteUrl, List<RemoteSubnetDto> Subnets, List<RemoteDeviceDto> Devices);
 
@@ -16,6 +19,10 @@ public record PeerRequest(string Name, string Url, string Secret);
 public record PeerAccept(string Url, string Key);
 public record PeerDeviceUpdate(string Mac, string? Name, bool? IsHidden, string? VncPassword);
 public record PeerIpChange(string Mac, string Ip);
+
+public record PeerMerge(string GroupKey, List<string> Macs, string? Name);
+
+public record PeerSplit(string Mac, string GroupKey);
 
 /// <summary>
 /// Peer-to-peer multi-site support. No master/slave: every instance keeps its own devices,
@@ -243,4 +250,10 @@ public class PeerSyncService
 
     public Task FanOutIpRemoveAsync(string ip) =>
         PostToPeersAsync("/api/peer/device/ip/remove", new { Ip = ip });
+
+    public Task FanOutMergeAsync(string groupKey, List<string> macs, string? name) =>
+        PostToPeersAsync("/api/peer/device/merge", new PeerMerge(groupKey, macs, name));
+
+    public Task FanOutSplitAsync(string mac, string groupKey) =>
+        PostToPeersAsync("/api/peer/device/split", new PeerSplit(mac, groupKey));
 }

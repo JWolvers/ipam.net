@@ -75,11 +75,24 @@ public static class PeerApi
                 .Include(d => d.IpAddresses.Where(i => !i.OwnerDeleted)).ThenInclude(i => i.Subnet)
                 .Where(d => !d.IsDeleted).ToListAsync();
             bool Online(DateTime? t) => t.HasValue && DateTime.UtcNow - t.Value <= TimeSpan.FromSeconds(settings.OnlineWindowSeconds);
-            var devDtos = devices.Select(d => new RemoteDeviceDto(
-                d.Mac, d.Name, d.IsHidden, d.LastSeenAt,
-                d.IpAddresses.Select(i => new RemoteIpDto(
-                    i.Id, i.IpAddress, i.Subnet?.Network, Online(i.LastSeenAt),
-                    i.LastSeenAt, i.OpenPorts, i.VncPort, i.Source.ToString())).ToList())).ToList();
+            // one entry per logical device: rows sharing a GroupKey (merged multi-MAC device)
+            // are sent as one device with all their MACs; ungrouped rows stand alone
+            var devDtos = devices
+                .GroupBy(d => d.GroupKey ?? ("mac:" + d.Mac))
+                .Select(g =>
+                {
+                    var first = g.OrderBy(d => d.Id).First();
+                    return new RemoteDeviceDto(
+                        first.Mac,
+                        g.Select(d => d.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)),
+                        g.Any(d => d.IsHidden),
+                        g.Select(d => d.LastSeenAt).Where(v => v.HasValue).OrderByDescending(v => v).FirstOrDefault(),
+                        g.SelectMany(d => d.IpAddresses.Select(i => new RemoteIpDto(
+                            i.Id, i.IpAddress, i.Subnet?.Network, Online(i.LastSeenAt),
+                            i.LastSeenAt, i.OpenPorts, i.VncPort, i.Source.ToString(), d.Mac))).ToList(),
+                        g.Select(d => d.Mac).ToList(),
+                        g.Key.StartsWith("mac:") ? null : g.Key);
+                }).ToList();
             return Results.Ok(new PeerSnapshot(local.Name, PeerSyncService.NormalizeUrl(local.BaseUrl), subnets, devDtos));
         });
 
@@ -144,6 +157,41 @@ public static class PeerApi
             var row = await db.DeviceIpAddresses.FirstOrDefaultAsync(i => i.IpAddress == req.Ip && !i.OwnerDeleted);
             if (row == null) return Results.Ok(new { applied = false });
             db.DeviceIpAddresses.Remove(row);
+            await db.SaveChangesAsync();
+            return Results.Ok(new { applied = true });
+        });
+
+        // Merge fan-out: group the listed MACs under the given GroupKey (only MACs known here).
+        app.MapPost("/api/peer/device/merge", async (HttpContext ctx) =>
+        {
+            using var scope = ctx.RequestServices.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
+            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            var req = await ctx.Request.ReadFromJsonAsync<PeerMerge>();
+            if (req == null || string.IsNullOrWhiteSpace(req.GroupKey) || req.Macs == null || req.Macs.Count == 0)
+                return Results.BadRequest();
+            var rows = await db.Devices.Where(d => req.Macs.Contains(d.Mac) && !d.IsDeleted).ToListAsync();
+            foreach (var row in rows)
+            {
+                row.GroupKey = req.GroupKey;
+                if (req.Name != null) row.Name = string.IsNullOrWhiteSpace(req.Name) ? null : req.Name.Trim();
+            }
+            await db.SaveChangesAsync();
+            return Results.Ok(new { applied = rows.Count });
+        });
+
+        // Split fan-out: take one MAC back out of its group.
+        app.MapPost("/api/peer/device/split", async (HttpContext ctx) =>
+        {
+            using var scope = ctx.RequestServices.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
+            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            var req = await ctx.Request.ReadFromJsonAsync<PeerSplit>();
+            if (req == null) return Results.BadRequest();
+            var row = await db.Devices.FirstOrDefaultAsync(d => d.Mac == req.Mac);
+            if (row == null) return Results.Ok(new { applied = false });
+            if (row.GroupKey != req.GroupKey) return Results.Ok(new { applied = false });
+            row.GroupKey = null;
             await db.SaveChangesAsync();
             return Results.Ok(new { applied = true });
         });

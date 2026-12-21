@@ -37,7 +37,10 @@ public class Subnet
 public class Device
 {
     public int Id { get; set; }
-    public string Mac { get; set; } = ""; // normalized, unique — the device identity
+    public string Mac { get; set; } = ""; // normalized, unique — one row per MAC
+    // Rows sharing a GroupKey are one logical device with multiple MACs (user merge).
+    // Null = standalone device. IPs always reference the MAC row, never the group.
+    public string? GroupKey { get; set; }
     public string? Name { get; set; } // null/empty = unnamed (discovered but not named yet)
     public string? VncPassword { get; set; } // device-specific VNC password (falls back to the configured default)
     public bool IsHidden { get; set; }

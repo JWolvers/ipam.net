@@ -26,9 +26,14 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 ## Data model
 
 - `Subnet` — Name, Network (CIDR, unique).
-- `Device` — identity is the normalized **MAC** (unique). Name (null = unnamed/discovered),
-  `VncPassword`, IsHidden, IsDeleted/DeletedAt (recycle bin), LastSeenAt.
-- `DeviceIpAddress` — per-device IP: SubnetId (nullable), Source (Discovered/Manual),
+- `Device` — one row per normalized **MAC** (unique). Name (null = unnamed/discovered),
+  `VncPassword`, IsHidden, IsDeleted/DeletedAt (recycle bin), LastSeenAt, and `GroupKey`
+  (nullable TEXT): rows sharing a GroupKey are merged into **one logical device with
+  multiple MACs** (user-initiated merge/split). Ungrouped rows (GroupKey NULL) are
+  standalone devices. Name/hidden/VncPassword are kept in sync across all rows of a group.
+- `DeviceIpAddress` — per-**MAC** IP: it references the `Device` row (the MAC), never a
+  group — IPs stay linked to the MAC address, not to the merged device. SubnetId (nullable),
+  Source (Discovered/Manual),
   `OwnerDeleted` (denormalized for the partial unique index), LastSeenAt,
   `VncPort`, `Thumbnail` (PNG blob), `ThumbnailAt`, `OpenPorts` (comma-separated).
 - `AppSetting` — key/value store for `vnc_default_password`, `scan_ports`, `vnc_ports`, `http_ports`.
@@ -69,6 +74,7 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 | 25 | Config settings for scan / VNC / HTTP ports | Config page inputs for `scan_ports`, `vnc_ports`, `http_ports` (comma lists, ranges `5900-5905` allowed) | done |
 | 26 | Auto IP/device updating on scan | `ApplyDiscoveredAsync` reconcile: new IP for a known MAC is added and the old IP removed when the device is reachable via another IP (any subnet); an IP now seen on a different MAC is taken from the old device even if it is offline; an offline device left with zero IPs is auto-moved to the recycle bin; offline devices otherwise keep their IPs; manual devices without IPs are never auto-recycled | done |
 | 27 | Multi-site, peer-to-peer (no master/slave, >2 sites) | `Site` table (one `IsLocal` row + peer rows with shared secret, status pending/confirmed); connect by URL (IPv4/IPv6) + secret, **confirmed on both sides** in the Configuration page; peer API `/api/peer/*` (request/accept/snapshot/edit fan-out) authed by `X-Ipam-Peer-Url`+`X-Ipam-Peer-Key`; each site keeps its own subnets/devices/IPs; UI merges snapshots: dashboard shows all devices (by MAC) + one subnet card per network labeled with all sites; subnet pages merged by network (`/subnet/n/{base64url(cidr)}`); edits fan out to all confirmed peers; IPs unique per site — each site has its own DB, so the local `IX_DeviceIpAddresses_Ip_Active` on `IpAddress` *is* the per-site rule (remote IPs are merged in memory, never stored locally); devices global by MAC; subnets/site settings are site-local | done |
+| 28 | A device can have multiple MAC addresses; IPs stay linked to the MAC, not the device; manual merge of MACs/devices into one device + split back; synced to all peer sites | `Device.GroupKey`: rows sharing a key form one device (`DeviceService.MapGroup`); `DeviceIpAddress.DeviceId` still points at the MAC row; `MergeByMacAsync`/`SplitByMacAsync` (group-wide name/hidden/VNC unify) fan out via `/api/peer/device/merge` + `/api/peer/device/split` (`PeerMerge`/`PeerSplit`, applied on every peer that knows the MACs); snapshots carry `Macs`+`GroupKey` per device so merged dashboards/subnet pages union groups across sites by shared MACs; UI: device page lists all MACs with per-MAC Split buttons + merge form, MAC column shows all MACs, IP table shows the owning MAC; discovery reconcile (stale-IP removal, auto-recycle) is group-aware | done |
 
 ## Discovery pipeline (per scan) — unprivileged
 

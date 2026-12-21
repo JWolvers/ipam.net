@@ -8,6 +8,8 @@ public static class AdminApi
 {
     public record SubnetInput(string Name, string Network);
     public record SettingInput(string Key, string Value);
+    public record MergeInput(string MacA, string MacB);
+    public record SplitInput(string Mac);
 
     public static void MapAdminEndpoints(this WebApplication app)
     {
@@ -145,6 +147,36 @@ public static class AdminApi
                 var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
                 await svc.SetSettingAsync(body.Key, body.Value);
                 await svc.ApplyDbSettingsAsync();
+                return Results.Ok(new { ok = true });
+            }
+            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+
+        // Merge two devices (by MAC) into one multi-MAC device; synced to all peer sites.
+        app.MapPost("/admin/api/devices/merge", async (HttpContext ctx, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            var body = await ctx.Request.ReadFromJsonAsync<MergeInput>();
+            if (body == null) return Results.BadRequest(new { error = "Invalid body." });
+            try
+            {
+                var svc = ctx.RequestServices.GetRequiredService<DeviceService>();
+                await svc.MergeByMacAsync(body.MacA, body.MacB);
+                return Results.Ok(new { ok = true });
+            }
+            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+
+        // Split one MAC back out of a merged device; synced to all peer sites.
+        app.MapPost("/admin/api/devices/split", async (HttpContext ctx, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            var body = await ctx.Request.ReadFromJsonAsync<SplitInput>();
+            if (body == null) return Results.BadRequest(new { error = "Invalid body." });
+            try
+            {
+                var svc = ctx.RequestServices.GetRequiredService<DeviceService>();
+                await svc.SplitByMacAsync(body.Mac);
                 return Results.Ok(new { ok = true });
             }
             catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
