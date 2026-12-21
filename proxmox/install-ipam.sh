@@ -36,24 +36,44 @@ mkdir -p /opt/ipam /var/lib/ipam
 
 echo "==> Downloading IPAM release bundle ($RID)"
 # IPAM_RELEASE pins a tag (e.g. v1.0.0-beta.6); otherwise newest stable, falling back to the
-# newest release. Resolve to ONE release's API URL first (the /releases list mixes all releases),
-# then pick the asset from it, preferring the tar.gz bundle over legacy bare binaries.
+# newest release. The GitHub API is rate-limited (60 req/h unauthenticated per IP) — try it
+# first, then fall back to the releases Atom feed (not rate-limited, newest-first).
+api_tag() { # $1: beta|stable — newest matching release tag via the API; empty on failure
+  curl -fsSL "https://api.github.com/repos/${REPO}/releases" 2>/dev/null | awk -F'"' -v w="$1" '
+    /"tag_name"/ { tag=$4 }
+    /"prerelease"/ { pre=($4=="true") }
+    /"created_at"/ && tag != "" { ts=$4; if ((w=="beta")==(pre=="true") && ts > best) { best=ts; t=tag } tag="" }
+    END { print t }' || true
+}
+atom_tag() { # $1: beta|stable|any — newest matching tag from the releases Atom feed
+  curl -fsSL "https://github.com/${REPO}/releases.atom" 2>/dev/null \
+    | grep -oE '<title>v[^<]*</title>' | sed -E 's#</?title>##g' \
+    | { case "$1" in
+          beta) grep -- '-' | head -1 ;;
+          stable) grep -v -- '-' | head -1 ;;
+          *) head -1 ;;
+        esac; } || true
+}
+
 if [ -n "${IPAM_RELEASE:-}" ]; then
-  API_URL="https://api.github.com/repos/${REPO}/releases/tags/${IPAM_RELEASE}"
+  TAG="$IPAM_RELEASE"
 else
-  API_URL="https://api.github.com/repos/${REPO}/releases/latest"
-  if ! curl -fsSL "$API_URL" -o /dev/null 2>/dev/null; then
-    # /releases is not reliably newest-first (observed lexicographic by tag) — pick newest created_at.
-    TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | awk -F'"' '
-      /"tag_name"/ { tag=$4 }
-      /"created_at"/ && tag != "" { ts=$4; if (ts > best) { best=ts; t=tag } tag="" }
-      END { print t }')
-    API_URL="https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
+  TAG=$(api_tag stable)
+  [ -n "$TAG" ] || TAG=$(api_tag beta) # no stable release yet -> newest beta
+  if [ -z "$TAG" ]; then
+    echo "   (GitHub API unavailable/rate-limited — using the releases feed)"
+    TAG=$(atom_tag stable)
+    [ -n "$TAG" ] || TAG=$(atom_tag any)
   fi
 fi
-REL_JSON=$(curl -fsSL "$API_URL")
-ASSET_URL=$(echo "$REL_JSON" | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'\.tar\.gz"' | cut -d'"' -f4 | head -1 || true)
-[ -n "$ASSET_URL" ] || ASSET_URL=$(echo "$REL_JSON" | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'"' | cut -d'"' -f4 | head -1 || true)
+[ -n "$TAG" ] || { echo "Could not determine the newest release tag." >&2; exit 1; }
+echo "==> Release: ${TAG}"
+# Prefer the tar.gz bundle; older releases shipped the bare single-file binary.
+ASSET_URL="https://github.com/${REPO}/releases/download/${TAG}/ipam-${RID}.tar.gz"
+if ! curl -fsSI "$ASSET_URL" -o /dev/null 2>/dev/null; then
+  ASSET_URL="https://github.com/${REPO}/releases/download/${TAG}/ipam-${RID}"
+fi
+[ -n "$ASSET_URL" ] || { echo "No ipam-${RID} asset found in release ${TAG}." >&2; exit 1; }
 
 if [ -n "$ASSET_URL" ]; then
   curl -fsSL "$ASSET_URL" -o /tmp/ipam-asset
