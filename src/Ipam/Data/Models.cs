@@ -28,7 +28,6 @@ public class Site
 public class Subnet
 {
     public int Id { get; set; }
-    public int SiteId { get; set; } // owning site (local site for subnets configured here)
     public string Name { get; set; } = "";
     public string Network { get; set; } = ""; // CIDR, e.g. 192.168.1.0/24
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -62,7 +61,6 @@ public class DeviceIpAddress
     public int DeviceId { get; set; }
     public Device Device { get; set; } = null!;
     public string IpAddress { get; set; } = "";
-    public int SiteId { get; set; } // site whose subnet this IP belongs to (IPs are unique per site, not globally)
     public int? SubnetId { get; set; }
     public Subnet? Subnet { get; set; }
     public IpSource Source { get; set; }

@@ -22,9 +22,10 @@ public class IpamDbContext : DbContext
             .HasIndex(s => s.BaseUrl)
             .IsUnique();
 
-        // A subnet network is unique per site — two sites may run the same network.
+        // A subnet network is unique within this site's database. Across sites the same
+        // network may exist — each site has its own DB, so uniqueness stays per-site.
         modelBuilder.Entity<Subnet>()
-            .HasIndex(s => new { s.Network, s.SiteId })
+            .HasIndex(s => s.Network)
             .IsUnique();
 
         modelBuilder.Entity<Device>()
@@ -32,12 +33,13 @@ public class IpamDbContext : DbContext
             .IsUnique();
 
         modelBuilder.Entity<DeviceIpAddress>()
-            .HasIndex(i => new { i.DeviceId, i.IpAddress, i.SiteId })
+            .HasIndex(i => new { i.DeviceId, i.IpAddress })
             .IsUnique();
 
-        // Enforces "one IP on one active device" per site at the database level.
+        // Enforces "one IP on one active device" at the database level. This DB is one
+        // site's own data, so this is exactly the per-site uniqueness across sites.
         modelBuilder.Entity<DeviceIpAddress>()
-            .HasIndex(i => new { i.IpAddress, i.SiteId })
+            .HasIndex(i => i.IpAddress)
             .IsUnique()
             .HasFilter("[OwnerDeleted] = 0");
 

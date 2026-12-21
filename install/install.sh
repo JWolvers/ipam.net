@@ -42,9 +42,8 @@ ADMIN_PASSWORD=$ADMIN_PASSWORD
 ADMIN_SECRET=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
 POLL_INTERVAL_SECONDS=30
 ONLINE_WINDOW_SECONDS=120
-# Optional multi-site identity (peers must be able to reach this URL; IPv6 ok):
-#SITE_NAME=
-#SITE_URL=http://192.168.1.10:8080
+# All further settings (poll interval, ports, site name/URL, admin password, peers)
+# are stored in the database and edited on the Configuration page.
 EOF
   chmod 600 /etc/ipam.env
   mkdir -p /var/lib/ipam

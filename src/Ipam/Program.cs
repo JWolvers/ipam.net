@@ -47,8 +47,6 @@ using (var scope = app.Services.CreateScope())
     db.Database.EnsureCreated();
     // Lightweight schema upgrades for databases created by older versions.
     EnsureColumn(db, "Devices", "VncPassword", "TEXT NULL");
-    EnsureColumn(db, "Subnets", "SiteId", "INTEGER NOT NULL DEFAULT 0");
-    EnsureColumn(db, "DeviceIpAddresses", "SiteId", "INTEGER NOT NULL DEFAULT 0");
     EnsureColumn(db, "DeviceIpAddresses", "VncPort", "INTEGER NULL");
     EnsureColumn(db, "DeviceIpAddresses", "Thumbnail", "BLOB NULL");
     EnsureColumn(db, "DeviceIpAddresses", "ThumbnailAt", "TEXT NULL");
@@ -59,17 +57,23 @@ using (var scope = app.Services.CreateScope())
         "Key TEXT NOT NULL, Value TEXT NOT NULL);");
     db.Database.ExecuteSqlRaw(
         "CREATE UNIQUE INDEX IF NOT EXISTS IX_AppSettings_Key ON AppSettings(Key);");
-    // Enforces "one IP on one active device" per site at the database level.
+    // Enforces "one IP on one active device" at the database level. This DB holds only
+    // this site's own data, so this is exactly per-site uniqueness across sites.
     db.Database.ExecuteSqlRaw(
-        "DROP INDEX IF EXISTS IX_DeviceIpAddresses_Ip_Active;");
+        "DROP INDEX IF EXISTS IX_DeviceIpAddresses_Ip_Site_Active;");
     db.Database.ExecuteSqlRaw(
-        "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeviceIpAddresses_Ip_Site_Active ON DeviceIpAddresses(IpAddress, SiteId) WHERE OwnerDeleted = 0;");
+        "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeviceIpAddresses_Ip_Active ON DeviceIpAddresses(IpAddress) WHERE OwnerDeleted = 0;");
     db.Database.ExecuteSqlRaw(
-        "DROP INDEX IF EXISTS IX_Subnets_Network;");
+        "DROP INDEX IF EXISTS IX_Subnets_Network_Site;");
     db.Database.ExecuteSqlRaw(
-        "CREATE UNIQUE INDEX IF NOT EXISTS IX_Subnets_Network_Site ON Subnets(Network, SiteId);");
+        "CREATE UNIQUE INDEX IF NOT EXISTS IX_Subnets_Network ON Subnets(Network);");
+    // beta.13 briefly tagged rows with SiteId — drop those columns again (SQLite >= 3.35).
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE Subnets DROP COLUMN SiteId;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE DeviceIpAddresses DROP COLUMN SiteId;"); } catch { }
 
-    // Multi-site: Sites table + one local site row; backfill SiteId of existing rows.
+    // Multi-site: Sites table holds this site's identity (one IsLocal row) plus the peer
+    // sites this instance can query / send updates to. Local devices, IPs and subnets are
+    // NOT tagged with a site — everything in this DB is local by definition.
     db.Database.ExecuteSqlRaw(
         "CREATE TABLE IF NOT EXISTS Sites (" +
         "Id INTEGER NOT NULL CONSTRAINT PK_Sites PRIMARY KEY AUTOINCREMENT, " +
@@ -77,25 +81,50 @@ using (var scope = app.Services.CreateScope())
         "IsLocal INTEGER NOT NULL, Status TEXT NOT NULL, CreatedAt TEXT NOT NULL);");
     db.Database.ExecuteSqlRaw(
         "CREATE UNIQUE INDEX IF NOT EXISTS IX_Sites_BaseUrl ON Sites(BaseUrl);");
+
+    // All runtime settings live in the DB (AppSettings) and are edited on the
+    // Configuration page. Env vars only seed initial values / act as overrides.
+    // DB wins once set (the Configuration page owns these); env vars only seed the
+    // very first run, so changing a setting on the page is never overridden at boot.
+    string Seed(string key, string? envValue, string fallback)
+    {
+        var row = db.AppSettings.FirstOrDefault(a => a.Key == key);
+        if (row != null && !string.IsNullOrEmpty(row.Value)) return row.Value;
+        var v = !string.IsNullOrEmpty(envValue) ? envValue! : fallback;
+        if (row == null) db.AppSettings.Add(new AppSetting { Key = key, Value = v });
+        else row.Value = v;
+        return v;
+    }
+    settings.AdminPassword = Seed(IpamSettings.KAdminPassword, builder.Configuration["ADMIN_PASSWORD"], "admin");
+    settings.AdminSecret = Seed(IpamSettings.KAdminSecret, builder.Configuration["ADMIN_SECRET"],
+        Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)));
+    settings.PollIntervalSeconds = int.TryParse(Seed(IpamSettings.KPollInterval, builder.Configuration["POLL_INTERVAL_SECONDS"], "30"), out var pi) && pi >= 5 ? pi : 30;
+    settings.OnlineWindowSeconds = int.TryParse(Seed(IpamSettings.KOnlineWindow, builder.Configuration["ONLINE_WINDOW_SECONDS"], "120"), out var ow) && ow > 0 ? ow : 120;
+    settings.SiteName = Seed(IpamSettings.KSiteName, builder.Configuration["SITE_NAME"], Environment.MachineName);
+    settings.SiteUrl = PeerSyncService.NormalizeUrl(Seed(IpamSettings.KSiteUrl, builder.Configuration["SITE_URL"],
+        (builder.Configuration["ASPNETCORE_URLS"] ?? "http://localhost:8080").Split(';')[0]));
+    db.SaveChanges();
+
     var localSite = db.Sites.FirstOrDefault(s => s.IsLocal);
     if (localSite == null)
     {
         localSite = new Site
         {
-            Name = string.IsNullOrWhiteSpace(settings.SiteName) ? Environment.MachineName : settings.SiteName,
-            BaseUrl = PeerSyncService.NormalizeUrl(string.IsNullOrWhiteSpace(settings.SiteUrl)
-                ? (builder.Configuration["ASPNETCORE_URLS"] ?? "http://localhost:8080").Split(';')[0]
-                : settings.SiteUrl),
+            Name = settings.SiteName,
+            BaseUrl = settings.SiteUrl,
             Secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)),
             IsLocal = true,
             Status = Site.StatusConfirmed,
             CreatedAt = DateTime.UtcNow
         };
         db.Sites.Add(localSite);
-        db.SaveChanges();
     }
-    db.Database.ExecuteSqlRaw($"UPDATE Subnets SET SiteId = {localSite.Id} WHERE SiteId = 0;");
-    db.Database.ExecuteSqlRaw($"UPDATE DeviceIpAddresses SET SiteId = {localSite.Id} WHERE SiteId = 0;");
+    else
+    {
+        localSite.Name = settings.SiteName;
+        localSite.BaseUrl = settings.SiteUrl;
+    }
+    db.SaveChanges();
 }
 
 app.UseStaticFiles();

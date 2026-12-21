@@ -169,7 +169,6 @@ public class DiscoveryCoordinator
         await db.SaveChangesAsync(ct);
 
         var ipRows = await db.DeviceIpAddresses.ToListAsync(ct);
-        var localSiteId = await db.Sites.Where(s => s.IsLocal).Select(s => s.Id).FirstAsync(ct);
         var removedFromDevice = new Dictionary<int, int>(); // deviceId -> IPs removed this scan
 
         // 1) IP conflicts: the IP now belongs to another device's MAC -> take it from the old device.
@@ -203,7 +202,6 @@ public class DiscoveryCoordinator
                     Source = IpSource.Discovered,
                     AddedAt = now,
                     SubnetId = subnet?.Id,
-                    SiteId = subnet?.SiteId ?? localSiteId,
                     OwnerDeleted = false
                 };
                 db.DeviceIpAddresses.Add(row);

@@ -147,11 +147,27 @@ else
     }
 
     <h2>Settings</h2>
-    <table class="kv">
-        <tr><td>Poll interval</td><td>@Settings.PollIntervalSeconds s</td></tr>
-        <tr><td>Online window</td><td>@Settings.OnlineWindowSeconds s (a device counts as online if pinged within this window)</td></tr>
-        <tr><td>Database</td><td><code>@Settings.DataPath</code></td></tr>
-    </table>
+    <p class="muted">All settings are stored in the database and apply immediately. Database location: <code>@Settings.DataPath</code></p>
+
+    <h3>Discovery</h3>
+    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveDiscovery">
+        <div>
+            <div><label>Poll interval (seconds)</label></div>
+            <input type="text" @bind="pollInterval" style="width:110px;" />
+        </div>
+        <div>
+            <div><label>Online window (seconds — device counts as online if pinged within this)</label></div>
+            <input type="text" @bind="onlineWindow" style="width:110px;" />
+        </div>
+        <button class="btn" type="submit">Save</button>
+    </form>
+
+    <h3>Admin password</h3>
+    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveAdminPassword">
+        <input type="password" @bind="newAdminPassword" placeholder="new admin password" />
+        <button class="btn" type="submit">Change password</button>
+    </form>
+    <p class="muted">Used to sign in on the login page and to protect the Configuration page and admin API.</p>
 
     <p><a class="btn" href="/logout">Sign out</a></p>
 }
@@ -165,6 +181,9 @@ else
     private string peerName = "";
     private string peerUrl = "";
     private string peerSecret = "";
+    private string pollInterval = "30";
+    private string onlineWindow = "120";
+    private string newAdminPassword = "";
     private string name = "";
     private string network = "";
     private string defaultVncPassword = "";
@@ -200,6 +219,8 @@ else
         scanPorts = await Devices.GetSettingAsync(DeviceService.ScanPortsKey) ?? DeviceService.DefaultScanPorts;
         vncPorts = await Devices.GetSettingAsync(DeviceService.VncPortsKey) ?? DeviceService.DefaultVncPorts;
         httpPorts = await Devices.GetSettingAsync(DeviceService.HttpPortsKey) ?? DeviceService.DefaultHttpPorts;
+        pollInterval = await Devices.GetSettingAsync(IpamSettings.KPollInterval) ?? Settings.PollIntervalSeconds.ToString();
+        onlineWindow = await Devices.GetSettingAsync(IpamSettings.KOnlineWindow) ?? Settings.OnlineWindowSeconds.ToString();
     }
 
     private async Task SavePorts()
@@ -240,6 +261,35 @@ else
     private async Task Remove(int id)
     {
         try { error = null; await Devices.RemoveSubnetAsync(id); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task SaveDiscovery()
+    {
+        try
+        {
+            error = null;
+            if (!int.TryParse(pollInterval, out var p) || p < 5) throw new InvalidOperationException("Poll interval must be an integer >= 5.");
+            if (!int.TryParse(onlineWindow, out var w) || w <= 0) throw new InvalidOperationException("Online window must be a positive integer.");
+            await Devices.SetSettingAsync(IpamSettings.KPollInterval, p.ToString());
+            await Devices.SetSettingAsync(IpamSettings.KOnlineWindow, w.ToString());
+            await Devices.ApplyDbSettingsAsync();
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task SaveAdminPassword()
+    {
+        try
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(newAdminPassword)) { error = "Password must not be empty."; return; }
+            await Devices.SetSettingAsync(IpamSettings.KAdminPassword, newAdminPassword);
+            await Devices.ApplyDbSettingsAsync();
+            newAdminPassword = "";
+            await Load();
+        }
         catch (Exception ex) { error = ex.Message; }
     }
 

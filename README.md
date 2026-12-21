@@ -158,21 +158,23 @@ On a plain Linux host, unprivileged ping needs the sysctl
 `net.ipv4.ping_group_range="0 65534"` to cover the app user
 (`sudo sysctl -w net.ipv4.ping_group_range="0 65534"`, once; the Proxmox installer does this).
 
-## Configuration (environment variables)
+## Configuration
+
+**All settings live in the database and are edited on the Configuration page** (admin login):
+poll interval, online window, admin password, port lists (`scan_ports`, `vnc_ports`,
+`http_ports`, e.g. `80,443,5900-5905`), default VNC password, this site's name/URL and the
+connected peer sites. Changes apply immediately and survive restarts.
+
+Only bootstrap values are environment variables (they seed the DB on first run only —
+the page always wins afterwards):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ADMIN_PASSWORD` | `admin` | Password for the Configuration page |
-| `ADMIN_SECRET` | `ipam-dev-secret-change-me` | Secret used to sign the admin cookie — change it |
-| `DATA_PATH` | `ipam.db` (content root) / `/var/lib/ipam/ipam.db` (systemd) | SQLite database file |
-| `POLL_INTERVAL_SECONDS` | `30` | Discovery scan interval |
-| `ONLINE_WINDOW_SECONDS` | `120` | "Online" window after last ping reply |
-| `SITE_NAME` | hostname | This site's display name (multi-site) |
-| `SITE_URL` | first `ASPNETCORE_URLS` | URL peers use to reach this site, e.g. `http://192.168.1.10:8080` or `http://[fd00::10]:8080` |
-
-Port lists (`scan_ports`, `vnc_ports`, `http_ports`, e.g. `80,443,5900-5905`) and the
-default VNC password are **not** env vars — they are stored in the database and edited on
-the Configuration page.
+| `ASPNETCORE_URLS` | `http://localhost:8080` | Listen address(es) |
+| `DATA_PATH` | `ipam.db` (content root) / `/var/lib/ipam/ipam.db` (systemd) | SQLite database file (must be known before the DB is opened) |
+| `ADMIN_PASSWORD` | `admin` | Initial admin password (first run only; change it on the Configuration page) |
+| `ADMIN_SECRET` | random, stored in DB | Initial cookie-signing secret (first run only) |
+| `SITE_NAME` / `SITE_URL` | hostname / first `ASPNETCORE_URLS` | Initial site identity for multi-site (first run only; editable on the Configuration page). `SITE_URL` must be reachable by peers, e.g. `http://192.168.1.10:8080` or IPv6 `http://[fd00::10]:8080` |
 
 ## HTTP API (admin cookie required)
 

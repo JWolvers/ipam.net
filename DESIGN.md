@@ -68,7 +68,7 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 | 24 | HTTP(S) button opening an iframe preview | `WebPreview.razor` (`/web/{ipId}`) embeds `http(s)://ip:httpPort` in an iframe; Web button on device tables/pages when an `http_ports` port is open | done |
 | 25 | Config settings for scan / VNC / HTTP ports | Config page inputs for `scan_ports`, `vnc_ports`, `http_ports` (comma lists, ranges `5900-5905` allowed) | done |
 | 26 | Auto IP/device updating on scan | `ApplyDiscoveredAsync` reconcile: new IP for a known MAC is added and the old IP removed when the device is reachable via another IP (any subnet); an IP now seen on a different MAC is taken from the old device even if it is offline; an offline device left with zero IPs is auto-moved to the recycle bin; offline devices otherwise keep their IPs; manual devices without IPs are never auto-recycled | done |
-| 27 | Multi-site, peer-to-peer (no master/slave, >2 sites) | `Site` table (one `IsLocal` row + peer rows with shared secret, status pending/confirmed); connect by URL (IPv4/IPv6) + secret, **confirmed on both sides** in the Configuration page; peer API `/api/peer/*` (request/accept/snapshot/edit fan-out) authed by `X-Ipam-Peer-Url`+`X-Ipam-Peer-Key`; each site keeps its own subnets/devices/IPs; UI merges snapshots: dashboard shows all devices (by MAC) + one subnet card per network labeled with all sites; subnet pages merged by network (`/subnet/n/{base64url(cidr)}`); edits fan out to all confirmed peers; IPs unique **per site** (`IX_DeviceIpAddresses_Ip_Site_Active` on `(IpAddress, SiteId)`); devices global by MAC; subnets/site settings are site-local | done |
+| 27 | Multi-site, peer-to-peer (no master/slave, >2 sites) | `Site` table (one `IsLocal` row + peer rows with shared secret, status pending/confirmed); connect by URL (IPv4/IPv6) + secret, **confirmed on both sides** in the Configuration page; peer API `/api/peer/*` (request/accept/snapshot/edit fan-out) authed by `X-Ipam-Peer-Url`+`X-Ipam-Peer-Key`; each site keeps its own subnets/devices/IPs; UI merges snapshots: dashboard shows all devices (by MAC) + one subnet card per network labeled with all sites; subnet pages merged by network (`/subnet/n/{base64url(cidr)}`); edits fan out to all confirmed peers; IPs unique per site — each site has its own DB, so the local `IX_DeviceIpAddresses_Ip_Active` on `IpAddress` *is* the per-site rule (remote IPs are merged in memory, never stored locally); devices global by MAC; subnets/site settings are site-local | done |
 
 ## Discovery pipeline (per scan) — unprivileged
 
@@ -99,11 +99,15 @@ Peer key required (`X-Ipam-Peer-Url` + `X-Ipam-Peer-Key` headers, confirmed peer
 - `GET /thumbnail/{ipId}` — PNG thumbnail; `GET /api/vncinfo/{ipId}` — console connection info;
   `POST /api/vnc/refresh/{ipId}` — capture thumbnail now; `GET /ws/vnc?ipId=` — VNC WebSocket bridge.
 
-## Configuration (env)
+## Configuration
 
-`ADMIN_PASSWORD`, `ADMIN_SECRET`, `DATA_PATH`, `POLL_INTERVAL_SECONDS`, `ONLINE_WINDOW_SECONDS`,
-`SITE_NAME`, `SITE_URL` (this site's identity for multi-site peering; IPv6 URLs like `http://[fd00::10]:8080` work).
-Port lists and the default VNC password are stored in the DB via the Config page.
+All runtime settings are stored in the DB (`AppSettings`) and edited on the Configuration page
+(`Config.razor`), applied live via `DeviceService.ApplyDbSettingsAsync`:
+`admin_password`, `admin_secret`, `poll_interval_seconds`, `online_window_seconds`,
+`site_name`, `site_url`, `scan_ports`, `vnc_ports`, `http_ports`, `vnc_default_password`.
+Env vars (`ADMIN_PASSWORD`, `ADMIN_SECRET`, `SITE_NAME`, `SITE_URL`, `POLL_INTERVAL_SECONDS`,
+`ONLINE_WINDOW_SECONDS`) only seed the DB on first run; `DATA_PATH` and `ASPNETCORE_URLS` are
+bootstrap-only (DB location / listen address). Admin API: `GET/POST /admin/api/settings`.
 
 ## Known limitations
 

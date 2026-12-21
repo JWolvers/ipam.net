@@ -239,10 +239,6 @@ public class DeviceService
     public async Task<List<Subnet>> GetSubnetsAsync() =>
         (await _db.Subnets.AsNoTracking().ToListAsync()).OrderBy(s => IpNet.ToUint(s.Network)).ToList();
 
-    /// <summary>The local site's row id (subnets and IPs are tagged with it).</summary>
-    public async Task<int> GetLocalSiteIdAsync() =>
-        (await _db.Sites.AsNoTracking().FirstAsync(s => s.IsLocal)).Id;
-
     /// <summary>Creates a device manually (MAC is the identity and must be unique, also vs. recycle bin).</summary>
     public async Task<DeviceDto> CreateDeviceAsync(string mac, string? name, string? ip)
     {
@@ -286,9 +282,8 @@ public class DeviceService
         if (device.IpAddresses.Any(i => i.IpAddress == ip))
             throw new InvalidOperationException($"This device already has IP {ip}.");
 
-        var localSiteId = await GetLocalSiteIdAsync();
         var conflict = await _db.DeviceIpAddresses.Include(i => i.Device)
-            .FirstOrDefaultAsync(i => i.IpAddress == ip && i.SiteId == localSiteId && !i.OwnerDeleted && i.DeviceId != deviceId);
+            .FirstOrDefaultAsync(i => i.IpAddress == ip && !i.OwnerDeleted && i.DeviceId != deviceId);
         if (conflict != null)
             throw new IpConflictException($"IP {ip} is already assigned to {Describe(conflict.Device)} on this site.");
 
@@ -301,9 +296,6 @@ public class DeviceService
             DeviceId = device.Id,
             IpAddress = ip,
             SubnetId = subnetId,
-            SiteId = subnetId != null
-                ? (await _db.Subnets.AsNoTracking().FirstAsync(s => s.Id == subnetId)).SiteId
-                : await GetLocalSiteIdAsync(),
             Source = IpSource.Manual,
             AddedAt = DateTime.UtcNow
         };
@@ -351,11 +343,10 @@ public class DeviceService
     {
         var device = await _db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Id == deviceId && d.IsDeleted)
             ?? throw new InvalidOperationException("Device not found in recycle bin.");
-        var localSiteId = await GetLocalSiteIdAsync();
         foreach (var ip in device.IpAddresses)
         {
             var conflict = await _db.DeviceIpAddresses.Include(i => i.Device)
-                .FirstOrDefaultAsync(i => i.IpAddress == ip.IpAddress && i.SiteId == localSiteId && !i.OwnerDeleted && i.DeviceId != device.Id);
+                .FirstOrDefaultAsync(i => i.IpAddress == ip.IpAddress && !i.OwnerDeleted && i.DeviceId != device.Id);
             if (conflict != null)
                 throw new IpConflictException(
                     $"IP {ip.IpAddress} is now assigned to {Describe(conflict.Device)}. Remove it there before restoring this device.");
@@ -386,11 +377,10 @@ public class DeviceService
         var (net, _, _) = IpNet.ParseCidr(network); // throws on invalid CIDR
         network = $"{IpNet.ToString(net)}/{network.Split('/')[1]}";
 
-        var localSiteId = await GetLocalSiteIdAsync();
-        if (await _db.Subnets.AnyAsync(s => s.Network == network && s.SiteId == localSiteId))
+        if (await _db.Subnets.AnyAsync(s => s.Network == network))
             throw new InvalidOperationException($"Subnet {network} already exists on this site.");
 
-        var subnet = new Subnet { Name = name, Network = network, SiteId = localSiteId, CreatedAt = DateTime.UtcNow };
+        var subnet = new Subnet { Name = name, Network = network, CreatedAt = DateTime.UtcNow };
         _db.Subnets.Add(subnet);
         await _db.SaveChangesAsync();
         return subnet;
@@ -398,6 +388,27 @@ public class DeviceService
 
     public async Task<string?> GetSettingAsync(string key) =>
         (await _db.AppSettings.AsNoTracking().FirstOrDefaultAsync(a => a.Key == key))?.Value;
+
+    /// <summary>
+    /// Loads the DB-backed settings into the live runtime settings object and syncs the
+    /// local Site row. Call after changing any of them (the Config page does this).
+    /// </summary>
+    public async Task ApplyDbSettingsAsync()
+    {
+        foreach (var key in new[]
+        {
+            IpamSettings.KAdminPassword, IpamSettings.KAdminSecret, IpamSettings.KPollInterval,
+            IpamSettings.KOnlineWindow, IpamSettings.KSiteName, IpamSettings.KSiteUrl
+        })
+            _settings.Apply(key, await GetSettingAsync(key));
+        var local = await _db.Sites.FirstOrDefaultAsync(s => s.IsLocal);
+        if (local != null)
+        {
+            if (!string.IsNullOrWhiteSpace(_settings.SiteName)) local.Name = _settings.SiteName;
+            if (!string.IsNullOrWhiteSpace(_settings.SiteUrl)) local.BaseUrl = PeerSyncService.NormalizeUrl(_settings.SiteUrl);
+            await _db.SaveChangesAsync();
+        }
+    }
 
     public async Task SetSettingAsync(string key, string? value)
     {
@@ -449,8 +460,7 @@ public class DeviceService
     /// <summary>Removes a subnet. Device IPs are kept (they just lose their subnet association).</summary>
     public async Task RemoveSubnetAsync(int subnetId)
     {
-        var localSiteId = await GetLocalSiteIdAsync();
-        var subnet = await _db.Subnets.FirstOrDefaultAsync(s => s.Id == subnetId && s.SiteId == localSiteId)
+        var subnet = await _db.Subnets.FirstOrDefaultAsync(s => s.Id == subnetId)
             ?? throw new InvalidOperationException("Subnet not found (subnets of other sites are managed there).");
         await _db.DeviceIpAddresses
             .Where(i => i.SubnetId == subnetId)
@@ -566,8 +576,7 @@ public class DeviceService
     /// <summary>All subnets of all sites merged by network (for the nav menu). No counts.</summary>
     public async Task<List<SubnetStatDto>> GetMergedSubnetListAsync()
     {
-        var localSiteId = await GetLocalSiteIdAsync();
-        var local = await _db.Subnets.AsNoTracking().Where(s => s.SiteId == localSiteId).ToListAsync();
+        var local = await _db.Subnets.AsNoTracking().ToListAsync();
         var peers = await _peer.FetchAllAsync();
         var byNetwork = new Dictionary<string, (List<string> Sites, int LocalId, string Name)>();
         foreach (var s in local)
@@ -641,8 +650,7 @@ public class DeviceService
         (uint net, _, _) = IpNet.ParseCidr(network);
         network = $"{IpNet.ToString(net)}/{network.Split('/')[1]}";
 
-        var localSiteId = await GetLocalSiteIdAsync();
-        var localSubnet = await _db.Subnets.AsNoTracking().FirstOrDefaultAsync(s => s.Network == network && s.SiteId == localSiteId);
+        var localSubnet = await _db.Subnets.AsNoTracking().FirstOrDefaultAsync(s => s.Network == network);
         var peers = await _peer.FetchAllAsync();
         var ports = await GetPortListsAsync();
 

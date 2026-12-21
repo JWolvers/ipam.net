@@ -69,7 +69,7 @@ public static class PeerApi
             if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
             var local = await db.Sites.FirstAsync(s => s.IsLocal);
             var settings = scope.ServiceProvider.GetRequiredService<IpamSettings>();
-            var subnets = await db.Subnets.Where(s => s.SiteId == local.Id).AsNoTracking()
+            var subnets = await db.Subnets.AsNoTracking()
                 .Select(s => new RemoteSubnetDto(s.Id, s.Name, s.Network)).ToListAsync();
             var devices = await db.Devices.AsNoTracking()
                 .Include(d => d.IpAddresses.Where(i => !i.OwnerDeleted)).ThenInclude(i => i.Subnet)
@@ -141,8 +141,7 @@ public static class PeerApi
             if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
             var req = await ctx.Request.ReadFromJsonAsync<PeerIpOnly>();
             if (req == null) return Results.BadRequest();
-            var local = await db.Sites.FirstAsync(s => s.IsLocal);
-            var row = await db.DeviceIpAddresses.FirstOrDefaultAsync(i => i.IpAddress == req.Ip && i.SiteId == local.Id && !i.OwnerDeleted);
+            var row = await db.DeviceIpAddresses.FirstOrDefaultAsync(i => i.IpAddress == req.Ip && !i.OwnerDeleted);
             if (row == null) return Results.Ok(new { applied = false });
             db.DeviceIpAddresses.Remove(row);
             await db.SaveChangesAsync();

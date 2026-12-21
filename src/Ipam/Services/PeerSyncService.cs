@@ -69,7 +69,7 @@ public class PeerSyncService
         return await db.Sites.OrderBy(s => s.IsLocal ? 0 : 1).ThenBy(s => s.Name).ToListAsync();
     }
 
-    /// <summary>Updates this site's own name / base URL (shown to peers and used in handshakes).</summary>
+    /// <summary>Updates this site's own name / base URL (persisted in DB settings + Site row).</summary>
     public async Task UpdateLocalSiteAsync(string name, string url)
     {
         url = NormalizeUrl(url);
@@ -77,10 +77,20 @@ public class PeerSyncService
             throw new InvalidOperationException($"'{url}' is not a valid http(s) URL (IPv6: http://[fd00::10]:8080).");
         using var scope = _services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
+        var settings = scope.ServiceProvider.GetRequiredService<IpamSettings>();
         var local = await db.Sites.FirstAsync(s => s.IsLocal);
-        if (!string.IsNullOrWhiteSpace(name)) local.Name = name.Trim();
-        if (url != "") local.BaseUrl = url;
+        if (!string.IsNullOrWhiteSpace(name)) { local.Name = name.Trim(); settings.SiteName = local.Name; }
+        if (url != "") { local.BaseUrl = url; settings.SiteUrl = url; }
+        await SetAppSettingAsync(db, IpamSettings.KSiteName, settings.SiteName);
+        await SetAppSettingAsync(db, IpamSettings.KSiteUrl, settings.SiteUrl);
         await db.SaveChangesAsync();
+    }
+
+    private static async Task SetAppSettingAsync(IpamDbContext db, string key, string value)
+    {
+        var row = await db.AppSettings.FirstOrDefaultAsync(a => a.Key == key);
+        if (row == null) db.AppSettings.Add(new AppSetting { Key = key, Value = value });
+        else row.Value = value;
     }
 
     /// <summary>Registers a peer site (pending) and sends it a connection request.</summary>

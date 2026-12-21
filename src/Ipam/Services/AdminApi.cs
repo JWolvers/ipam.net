@@ -7,6 +7,7 @@ namespace Ipam.Services;
 public static class AdminApi
 {
     public record SubnetInput(string Name, string Network);
+    public record SettingInput(string Key, string Value);
 
     public static void MapAdminEndpoints(this WebApplication app)
     {
@@ -117,6 +118,33 @@ public static class AdminApi
             {
                 var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
                 await peers.RemovePeerAsync(id);
+                return Results.Ok(new { ok = true });
+            }
+            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+
+        // DB-backed settings (edited on the Configuration page); admin_secret is write-only here.
+        app.MapGet("/admin/api/settings", async (HttpContext ctx, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            using var scope = ctx.RequestServices.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<Ipam.Data.IpamDbContext>();
+            var all = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+                db.AppSettings.Where(a => a.Key != IpamSettings.KAdminSecret));
+            return Results.Ok(all.ToDictionary(a => a.Key, a => a.Value));
+        });
+
+        app.MapPost("/admin/api/settings", async (HttpContext ctx, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            var body = await ctx.Request.ReadFromJsonAsync<SettingInput>();
+            if (body == null || string.IsNullOrWhiteSpace(body.Key)) return Results.BadRequest(new { error = "Invalid body." });
+            try
+            {
+                using var scope = ctx.RequestServices.CreateScope();
+                var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
+                await svc.SetSettingAsync(body.Key, body.Value);
+                await svc.ApplyDbSettingsAsync();
                 return Results.Ok(new { ok = true });
             }
             catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
