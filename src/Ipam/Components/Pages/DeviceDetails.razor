@@ -70,12 +70,45 @@ else
             }
         </form>
 
-        <h2>Merge with another device</h2>
-        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="Merge">
-            <input type="text" @bind="mergeMac" placeholder="MAC of the other device, e.g. AA:BB:CC:DD:EE:FF" style="width:280px;" />
-            <button class="btn" type="submit">Merge into this device</button>
-        </form>
-        <p class="muted">Both devices (all their MACs and IP addresses) become one device. The merge is synced to all connected sites.</p>
+        <h2>Merge with other devices</h2>
+        @if (candidates == null)
+        {
+            <p class="muted">Loading…</p>
+        }
+        else if (candidates.Count == 0)
+        {
+            <p class="muted">No other devices on this site to merge with.</p>
+        }
+        else
+        {
+            <input class="table-search" type="text" @bind="mergeSearch" placeholder="Filter devices by name, MAC, vendor or IP…" />
+            <table class="table">
+                <thead><tr><th></th><th>Name</th><th>MAC</th><th>Vendor</th><th>IP addresses</th></tr></thead>
+                <tbody>
+                @foreach (var c in FilteredCandidates)
+                {
+                    <tr>
+                        <td><input type="checkbox" checked="@selected.Contains(c.Mac)" @onchange="e => Toggle(c.Mac, e)" /></td>
+                        <td>@(string.IsNullOrWhiteSpace(c.Name) ? "Unnamed" : c.Name)</td>
+                        <td>
+                            @foreach (var m in (c.Macs ?? new List<string> { c.Mac }))
+                            {
+                                <div><code>@m</code></div>
+                            }
+                        </td>
+                        <td>@(c.Vendor ?? "—")</td>
+                        <td>@string.Join(", ", c.IpAddresses.Select(i => i.IpAddress))</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            <p>
+                <button class="btn primary" @onclick="MergeSelected" disabled="@(selected.Count == 0)">
+                    Merge selected (@selected.Count) into this device
+                </button>
+            </p>
+            <p class="muted">The selected devices (all their MACs and IP addresses) become one device with this one. The merge is synced to all connected sites.</p>
+        }
 
         <h2>VNC password</h2>
         <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveVncPassword">
@@ -154,7 +187,9 @@ else
     private DeviceDto? device;
     private string name = "";
     private string newIp = "";
-    private string mergeMac = "";
+    private List<DeviceDto>? candidates;
+    private readonly HashSet<string> selected = new();
+    private string mergeSearch = "";
     private string vncPassword = "";
     private string? error;
     private Timer? _timer;
@@ -172,6 +207,7 @@ else
     private async Task Load()
     {
         device = await Devices.GetDeviceByMacAsync(Mac);
+        candidates = await Devices.GetMergeCandidatesAsync(Mac);
         if (device != null)
         {
             name = device.Name ?? "";
@@ -197,9 +233,32 @@ else
         catch (Exception ex) { error = ex.Message; }
     }
 
-    private async Task Merge()
+    private IEnumerable<DeviceDto> FilteredCandidates =>
+        string.IsNullOrWhiteSpace(mergeSearch)
+            ? candidates ?? Enumerable.Empty<DeviceDto>()
+            : (candidates ?? Enumerable.Empty<DeviceDto>()).Where(c =>
+                (c.Name ?? "").Contains(mergeSearch, StringComparison.OrdinalIgnoreCase)
+                || c.Mac.Contains(mergeSearch, StringComparison.OrdinalIgnoreCase)
+                || (c.Macs ?? new List<string>()).Any(m => m.Contains(mergeSearch, StringComparison.OrdinalIgnoreCase))
+                || (c.Vendor ?? "").Contains(mergeSearch, StringComparison.OrdinalIgnoreCase)
+                || c.IpAddresses.Any(i => i.IpAddress.Contains(mergeSearch, StringComparison.OrdinalIgnoreCase)));
+
+    private void Toggle(string mac, ChangeEventArgs e)
     {
-        try { error = null; await Devices.MergeByMacAsync(Mac, mergeMac); mergeMac = ""; await Load(); }
+        if (e.Value is bool b && b) selected.Add(mac);
+        else selected.Remove(mac);
+    }
+
+    private async Task MergeSelected()
+    {
+        try
+        {
+            error = null;
+            await Devices.MergeByMacsAsync(Mac, selected.ToList());
+            selected.Clear();
+            mergeSearch = "";
+            await Load();
+        }
         catch (Exception ex) { error = ex.Message; }
     }
 

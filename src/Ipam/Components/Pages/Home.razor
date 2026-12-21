@@ -106,6 +106,7 @@ else if (model.Devices.Count == 0)
 }
 else
 {
+    <input class="table-search" type="text" @bind="deviceSearch" placeholder="Search name, MAC, vendor, IP, site…" />
     <table class="table">
         <thead><tr>
             <SortTh Column="name" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Name</SortTh>
@@ -118,7 +119,7 @@ else
             <th></th>
         </tr></thead>
         <tbody>
-        @foreach (var d in devicesSort.Apply(model.Devices))
+        @foreach (var d in devicesSort.Apply(FilteredDevices))
         {
             <tr>
                 <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)</td>
@@ -167,7 +168,19 @@ else
     private string newName = "";
     private string newIp = "";
     private string? error;
+    private string deviceSearch = "";
     private Timer? _timer;
+
+    private IEnumerable<DeviceDto> FilteredDevices =>
+        string.IsNullOrWhiteSpace(deviceSearch)
+            ? model?.Devices ?? Enumerable.Empty<DeviceDto>()
+            : (model?.Devices ?? Enumerable.Empty<DeviceDto>()).Where(d =>
+                (d.Name ?? "").Contains(deviceSearch, StringComparison.OrdinalIgnoreCase)
+                || d.Mac.Contains(deviceSearch, StringComparison.OrdinalIgnoreCase)
+                || (d.Macs ?? new List<string>()).Any(m => m.Contains(deviceSearch, StringComparison.OrdinalIgnoreCase))
+                || (d.Vendor ?? "").Contains(deviceSearch, StringComparison.OrdinalIgnoreCase)
+                || d.IpAddresses.Any(i => i.IpAddress.Contains(deviceSearch, StringComparison.OrdinalIgnoreCase))
+                || (d.SiteNames ?? new List<string>()).Any(s => s.Contains(deviceSearch, StringComparison.OrdinalIgnoreCase)));
 
     protected override async Task OnInitializedAsync()
     {

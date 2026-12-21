@@ -43,60 +43,70 @@ else
         <div class="alert">@error</div>
     }
 
-    <h2>Unnamed devices (@model.Unnamed.Count)</h2>
-    @if (model.Unnamed.Count == 0)
+    @if (model.Unnamed.Count > 0)
     {
-        <p class="muted">None. Devices without a name appear here until named.</p>
-    }
-    else
-    {
-        <DeviceTable Devices="model.Unnamed" ShowRename="true" OnRename="Rename" OnDelete="Delete" OnHide="Hide" />
+        <h2>Unnamed devices (@model.Unnamed.Count)</h2>
+        <input class="table-search" type="text" @bind="unnamedSearch" placeholder="Search unnamed devices by name, MAC, vendor, IP…" />
+        <div class="cards">
+            @foreach (var d in FilteredUnnamed.OrderByDescending(d => d.LastSeenAt))
+            {
+                <div class="card discovered">
+                    <div class="card-title">Unnamed device</div>
+                    <div class="card-cidr">
+                        @foreach (var m in (d.Macs ?? new List<string> { d.Mac }))
+                        {
+                            <code>@m</code><br />
+                        }
+                        @(d.Vendor != null ? "· " + d.Vendor : "")
+                    </div>
+                    <div class="card-chips">@IpChips(d)</div>
+                    <div class="muted card-sub">last seen @Fmt(d.LastSeenAt)</div>
+                    <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => RenameCard(d.Mac)">
+                        <input type="text" @bind="rename[d.Mac]" placeholder="name this device" />
+                        <button class="btn small primary" type="submit">Save</button>
+                    </form>
+                    <div class="card-actions">
+                        <a class="btn small" href="/device/@d.Mac">Edit</a>
+                        <button class="btn small" @onclick="() => Hide(d.Mac)">Hide</button>
+                        <button class="btn small danger" @onclick="() => Delete(d.Mac)" disabled="@d.Online"
+                                title="@(d.Online ? "Device is online — only offline devices can be removed" : "Move to recycle bin")">Remove</button>
+                    </div>
+                </div>
+            }
+        </div>
     }
 
-    @if (model.LocalSubnetId != null)
+    @if (model.LocalSubnetId != null && model.Unclaimed.Count > 0)
     {
         <h3>Discovered online IPs in this subnet, not assigned to any device (@model.Unclaimed.Count)</h3>
-        @if (model.Unclaimed.Count == 0)
-        {
-            <p class="muted">None — ping discovery found no unclaimed online IPs here.</p>
-        }
-        else
-        {
-            <table class="table">
-                <thead><tr>
-                    <SortTh Column="ip" ActiveColumn="@unclaimedSort.Column" Desc="@unclaimedSort.Descending" OnSort="c => unclaimedSort.Toggle(c)">IP</SortTh>
-                    <th>Create new device</th><th>…or assign to existing</th><th></th>
-                </tr></thead>
-                <tbody>
-                @foreach (var ip in unclaimedSort.Apply(model.Unclaimed))
-                {
-                    <tr>
-                        <td><code>@ip</code></td>
-                        <td>
-                            <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(ip)">
-                                <input type="text" @bind="claimMac[ip]" placeholder="MAC (required)" />
-                                <input type="text" @bind="claimName[ip]" placeholder="Name (optional)" />
-                                <button class="btn small primary" type="submit">Create device</button>
-                            </form>
-                        </td>
-                        <td>
-                            <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(ip)">
-                                <select @bind="claimDev[ip]">
-                                    <option value="">— choose device —</option>
-                                    @foreach (var d in AllDevices)
-                                    {
-                                        <option value="@d.Mac">@(string.IsNullOrWhiteSpace(d.Name) ? d.Mac : d.Name)</option>
-                                    }
-                                </select>
-                                <button class="btn small" type="submit">Assign IP</button>
-                            </form>
-                        </td>
-                        <td><button class="btn small" @onclick="() => HideIp(ip)">Hide</button></td>
-                    </tr>
-                }
-                </tbody>
-            </table>
-        }
+        <input class="table-search" type="text" @bind="unclaimedSearch" placeholder="Search IPs…" />
+        <div class="cards">
+            @foreach (var ip in FilteredUnclaimed.OrderBy(IpNet.ToUint))
+            {
+                <div class="card discovered">
+                    <div class="card-title"><code>@ip</code></div>
+                    <div class="card-cidr">online — not assigned to any device</div>
+                    <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(ip)">
+                        <input type="text" @bind="claimMac[ip]" placeholder="MAC (required)" />
+                        <input type="text" @bind="claimName[ip]" placeholder="Name (optional)" />
+                        <button class="btn small primary" type="submit">Create device</button>
+                    </form>
+                    <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(ip)">
+                        <select @bind="claimDev[ip]">
+                            <option value="">— assign to device —</option>
+                            @foreach (var d in AllDevices)
+                            {
+                                <option value="@d.Mac">@(string.IsNullOrWhiteSpace(d.Name) ? d.Mac : d.Name)</option>
+                            }
+                        </select>
+                        <button class="btn small" type="submit">Assign IP</button>
+                    </form>
+                    <div class="card-actions">
+                        <button class="btn small" @onclick="() => HideIp(ip)">Hide</button>
+                    </div>
+                </div>
+            }
+        </div>
     }
 
     <h2>Online devices (@model.Online.Count)</h2>
@@ -161,11 +171,32 @@ else
     private Dictionary<string, string> claimMac = new();
     private Dictionary<string, string> claimName = new();
     private Dictionary<string, string> claimDev = new();
-    private readonly TableSort<string> unclaimedSort = new("ip", _ => ip => IpNet.ToUint(ip));
+    private Dictionary<string, string> rename = new();
+    private string unnamedSearch = "";
+    private string unclaimedSearch = "";
 
     private IEnumerable<DeviceDto> AllDevices => model == null
         ? Enumerable.Empty<DeviceDto>()
         : model.Unnamed.Concat(model.Online).Concat(model.Offline).Concat(model.Hidden);
+
+    private IEnumerable<DeviceDto> FilteredUnnamed =>
+        string.IsNullOrWhiteSpace(unnamedSearch)
+            ? model?.Unnamed ?? Enumerable.Empty<DeviceDto>()
+            : (model?.Unnamed ?? Enumerable.Empty<DeviceDto>()).Where(d =>
+                (d.Name ?? "").Contains(unnamedSearch, StringComparison.OrdinalIgnoreCase)
+                || d.Mac.Contains(unnamedSearch, StringComparison.OrdinalIgnoreCase)
+                || (d.Macs ?? new List<string>()).Any(m => m.Contains(unnamedSearch, StringComparison.OrdinalIgnoreCase))
+                || (d.Vendor ?? "").Contains(unnamedSearch, StringComparison.OrdinalIgnoreCase)
+                || d.IpAddresses.Any(i => i.IpAddress.Contains(unnamedSearch, StringComparison.OrdinalIgnoreCase)));
+
+    private IEnumerable<string> FilteredUnclaimed =>
+        string.IsNullOrWhiteSpace(unclaimedSearch)
+            ? model?.Unclaimed ?? Enumerable.Empty<string>()
+            : (model?.Unclaimed ?? Enumerable.Empty<string>())
+                .Where(ip => ip.Contains(unclaimedSearch, StringComparison.OrdinalIgnoreCase));
+
+    private static MarkupString IpChips(DeviceDto d) => new(string.Join(" ",
+        d.IpAddresses.Select(i => $"<span class=\"ipchip {(i.Online ? "online" : "offline")}\">{i.IpAddress}{(i.SiteBaseUrl == "" ? "" : $" ({new Uri(i.SiteBaseUrl).Host})")}</span>")));
 
     protected override async Task OnInitializedAsync()
     {
@@ -186,6 +217,7 @@ else
             claimMac = model.Unclaimed.ToDictionary(ip => ip, _ => "");
             claimName = model.Unclaimed.ToDictionary(ip => ip, _ => "");
             claimDev = model.Unclaimed.ToDictionary(ip => ip, _ => "");
+            rename = model.Unnamed.ToDictionary(d => d.Mac, d => d.Name ?? "");
         }
     }
 
@@ -232,6 +264,9 @@ else
         try { error = null; await Devices.RenameByMacAsync(arg.Mac, arg.Name); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
+
+    private Task RenameCard(string mac) =>
+        Rename((mac, rename.TryGetValue(mac, out var n) ? n : ""));
 
     private async Task Delete(string mac)
     {

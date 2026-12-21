@@ -626,16 +626,29 @@ public class DeviceService
     /// and IPs). The first non-empty name/hidden/VNC-password wins and is applied to all rows.
     /// Synced to all connected peer sites.
     /// </summary>
-    public async Task MergeByMacAsync(string macA, string macB)
+    public Task MergeByMacAsync(string macA, string macB) =>
+        MergeByMacsAsync(macA, new List<string> { macB });
+
+    /// <summary>
+    /// Merges the device containing targetMac with the devices containing the other MACs
+    /// (multi-select). MACs that are not known on this site are still included in the peer
+    /// fan-out, so the site that owns them applies the merge too. Synced to all peers.
+    /// </summary>
+    public async Task MergeByMacsAsync(string targetMac, List<string> otherMacs)
     {
-        macA = IpNet.NormalizeMac(macA);
-        macB = IpNet.NormalizeMac(macB);
-        if (macA == macB) throw new InvalidOperationException("Choose two different MAC addresses.");
-        var groupA = (await GetGroupByMacAsync(macA)).Where(d => !d.IsDeleted).ToList();
-        var groupB = (await GetGroupByMacAsync(macB)).Where(d => !d.IsDeleted).ToList();
-        if (groupA.Count == 0) throw new InvalidOperationException($"No active device with MAC {macA} on this site.");
-        if (groupB.Count == 0) throw new InvalidOperationException($"No active device with MAC {macB} on this site (restore it from the recycle bin first).");
-        var members = groupA.Concat(groupB).DistinctBy(d => d.Mac).ToList();
+        var allMacs = new List<string> { targetMac }
+            .Concat(otherMacs ?? new List<string>())
+            .Select(m => IpNet.NormalizeMac(m))
+            .Distinct()
+            .ToList();
+        if (allMacs.Count < 2)
+            throw new InvalidOperationException("Select at least one other device to merge.");
+        var members = new List<Device>();
+        foreach (var mac in allMacs)
+            members.AddRange((await GetGroupByMacAsync(mac)).Where(d => !d.IsDeleted));
+        members = members.DistinctBy(d => d.Mac).ToList();
+        if (members.Count == 0)
+            throw new InvalidOperationException("None of those MACs is an active device on this site.");
         var key = members.Select(m => m.GroupKey).FirstOrDefault(k => k != null) ?? Guid.NewGuid().ToString("N");
         var name = members.Select(m => m.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
         var hidden = members.Any(m => m.IsHidden);
@@ -648,7 +661,20 @@ public class DeviceService
             m.VncPassword = vnc;
         }
         await _db.SaveChangesAsync();
-        await _peer.FanOutMergeAsync(key, members.Select(m => m.Mac).ToList(), name);
+        await _peer.FanOutMergeAsync(key, allMacs, name);
+    }
+
+    /// <summary>All local devices except the one containing excludeMac — the merge picker's options.</summary>
+    public async Task<List<DeviceDto>> GetMergeCandidatesAsync(string excludeMac)
+    {
+        var ports = await GetPortListsAsync();
+        var rows = await LoadDevices(includeDeleted: false);
+        var excluded = (await GetGroupByMacAsync(excludeMac)).Select(d => d.Mac).ToHashSet();
+        return GroupRows(rows)
+            .Where(g => !g.Any(m => excluded.Contains(m.Mac)))
+            .Select(g => MapGroup(g, ports))
+            .OrderBy(d => d.Name ?? d.Mac)
+            .ToList();
     }
 
     /// <summary>Splits one MAC back out of its merged device (the rest of the group stays merged). Synced to all peers.</summary>

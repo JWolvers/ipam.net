@@ -8,7 +8,7 @@ public static class AdminApi
 {
     public record SubnetInput(string Name, string Network);
     public record SettingInput(string Key, string Value);
-    public record MergeInput(string MacA, string MacB);
+    public record MergeInput(string MacA, string MacB, List<string>? Macs = null);
     public record SplitInput(string Mac);
 
     public static void MapAdminEndpoints(this WebApplication app)
@@ -161,7 +161,10 @@ public static class AdminApi
             try
             {
                 var svc = ctx.RequestServices.GetRequiredService<DeviceService>();
-                await svc.MergeByMacAsync(body.MacA, body.MacB);
+                if (body.Macs != null && body.Macs.Count > 0)
+                    await svc.MergeByMacsAsync(body.MacA, body.Macs);
+                else
+                    await svc.MergeByMacAsync(body.MacA, body.MacB);
                 return Results.Ok(new { ok = true });
             }
             catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }

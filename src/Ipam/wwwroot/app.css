@@ -230,6 +230,8 @@ input[type=text], input[type=password], select {
 
 form.inline { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
+.table-search { width: 100%; max-width: 420px; margin-bottom: 8px; }
+
 .alert {
     background: #fee2e2;
     color: #991b1b;

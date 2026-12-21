@@ -21,6 +21,7 @@ else if (items.Count == 0)
 }
 else
 {
+    <input class="table-search" type="text" @bind="search" placeholder="Search name, MAC, vendor, IP…" />
     <table class="table">
         <thead><tr>
             <SortTh Column="name" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Name</SortTh>
@@ -31,7 +32,7 @@ else
             <th></th>
         </tr></thead>
         <tbody>
-        @foreach (var d in sort.Apply(items))
+        @foreach (var d in sort.Apply(Filtered))
         {
             <tr>
                 <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)</td>
@@ -59,6 +60,17 @@ else
     private string? error;
     private Timer? _timer;
     private readonly TableSort<DeviceDto> sort = new("removed", c => c == "removed" ? d => d.DeletedAt : DeviceSort.Keys[c], descending: true);
+    private string search = "";
+
+    private IEnumerable<DeviceDto> Filtered =>
+        string.IsNullOrWhiteSpace(search)
+            ? items ?? Enumerable.Empty<DeviceDto>()
+            : (items ?? Enumerable.Empty<DeviceDto>()).Where(d =>
+                (d.Name ?? "").Contains(search, StringComparison.OrdinalIgnoreCase)
+                || d.Mac.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || (d.Macs ?? new List<string>()).Any(m => m.Contains(search, StringComparison.OrdinalIgnoreCase))
+                || (d.Vendor ?? "").Contains(search, StringComparison.OrdinalIgnoreCase)
+                || d.IpAddresses.Any(i => i.IpAddress.Contains(search, StringComparison.OrdinalIgnoreCase)));
 
     protected override async Task OnInitializedAsync()
     {

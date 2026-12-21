@@ -1,5 +1,7 @@
 @inject NavigationManager Nav
 
+<input class="table-search" type="text" @bind="search" placeholder="Search name, MAC, vendor, IP, site…" />
+
 <table class="table">
     <thead>
         <tr>
@@ -15,7 +17,7 @@
         </tr>
     </thead>
     <tbody>
-    @foreach (var d in sort.Apply(Devices))
+    @foreach (var d in sort.Apply(Filtered))
     {
         <tr>
             <td>
@@ -99,6 +101,18 @@
 
     private readonly Dictionary<string, string> names = new();
     private readonly TableSort<DeviceDto> sort = DeviceSort.Create("name");
+    private string search = "";
+
+    private IEnumerable<DeviceDto> Filtered =>
+        string.IsNullOrWhiteSpace(search)
+            ? Devices
+            : Devices.Where(d =>
+                (d.Name ?? "").Contains(search, StringComparison.OrdinalIgnoreCase)
+                || d.Mac.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || (d.Macs ?? new List<string>()).Any(m => m.Contains(search, StringComparison.OrdinalIgnoreCase))
+                || (d.Vendor ?? "").Contains(search, StringComparison.OrdinalIgnoreCase)
+                || d.IpAddresses.Any(i => i.IpAddress.Contains(search, StringComparison.OrdinalIgnoreCase))
+                || (d.SiteNames ?? new List<string>()).Any(s => s.Contains(search, StringComparison.OrdinalIgnoreCase)));
 
     protected override void OnParametersSet()
     {
