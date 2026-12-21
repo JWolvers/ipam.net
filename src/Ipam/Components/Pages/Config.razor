@@ -53,7 +53,7 @@ else
         <input type="text" @bind="network" placeholder="CIDR (e.g. 192.168.1.0/24)" />
         <button class="btn primary" type="submit">Add</button>
     </form>
-    <p class="muted">The app ping-sweeps every host of each subnet; online IPs that belong to no device can be claimed from the subnet page. No elevated permissions needed in Docker.</p>
+    <p class="muted">The app ping-sweeps every host of each subnet; online IPs that belong to no device can be claimed from the subnet page. No elevated permissions needed.</p>
 
     <h2>Port scanning</h2>
     <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SavePorts" style="align-items:flex-start;">

@@ -2,9 +2,9 @@ namespace Ipam.Services;
 
 /// <summary>
 /// Reads the local ARP / neighbour table (IP -> MAC). Needs no special permissions.
-/// Note: in Docker bridge mode this is only the container's own (tiny) ARP table;
-/// with `network_mode: host` (or running on the host directly) it is the host's table,
-/// which is what makes automatic MAC discovery work.
+/// Note: this is only useful when the app runs in the LAN's own network namespace —
+/// directly on the host, or in a bridged LXC (Proxmox vmbr0) — where the table actually
+/// contains LAN devices.
 /// </summary>
 public class ArpTableService
 {

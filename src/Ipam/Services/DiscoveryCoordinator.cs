@@ -14,11 +14,11 @@ public class ScanInfo
 }
 
 /// <summary>
-/// Runs discovery scans: a ping sweep of all configured subnets (plus all known device IPs).
-/// Ping-only — no ARP/DHCP snooping — so the app needs no elevated permissions in Docker.
-/// Online IPs that belong to no device are surfaced as "unclaimed" so the user can claim
-/// them (assign a MAC/name) from the UI. Also port-scans online device IPs and refreshes
-/// VNC thumbnails.
+/// Runs discovery scans: a ping sweep of all configured subnets (plus all known device IPs)
+/// plus ARP-table MAC discovery when the app is in the LAN's network namespace. No elevated
+/// permissions needed. Online IPs that belong to no device are surfaced as "unclaimed" so the
+/// user can claim them (assign a MAC/name) from the UI. Also port-scans online device IPs
+/// and refreshes VNC thumbnails.
 /// </summary>
 public class DiscoveryCoordinator
 {
@@ -59,7 +59,7 @@ public class DiscoveryCoordinator
             var online = new HashSet<string>(await ping.SweepAsync(candidates, timeoutMs: 700, maxDegree: 128));
 
             // MAC discovery from the ARP table — needs no special permissions; only useful when
-            // this is the host's ARP table (network_mode: host in Docker, or running on the host).
+            // this is the LAN's ARP table (running on the host, or in a bridged LXC on vmbr0).
             bool InSubnets(string ip) => subnets.Any(s => IpNet.Contains(s.Network, ip));
             var discovered = new Dictionary<string, string>();
             foreach (var kv in scope.ServiceProvider.GetRequiredService<ArpTableService>().GetArpTable())

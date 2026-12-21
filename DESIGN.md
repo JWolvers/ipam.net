@@ -8,10 +8,10 @@ with automatic network discovery, VNC screen thumbnails/console, and port scanni
 | Decision | Choice | Why |
 |---|---|---|
 | Language / framework | C# / ASP.NET Core **Blazor Web App, Interactive Server render mode**, **.NET 10 (LTS)** | User preference for C#/Blazor; .NET 8 is out of support, so net10.0 |
-| Database | **SQLite via EF Core** (`Microsoft.EntityFrameworkCore.Sqlite`), single file at `DATA_PATH` | Zero-config, perfect for a Docker volume |
+| Database | **SQLite via EF Core** (`Microsoft.EntityFrameworkCore.Sqlite`), single file at `DATA_PATH` | Zero-config, perfect for a small self-contained install |
 | Real-time UI | Blazor Server circuit + 15 s refresh timers | No separate frontend; live updates after scans |
 | Discovery | `BackgroundService` polling loop (`POLL_INTERVAL_SECONDS`) | Ping sweep + TCP port scan, **no elevated permissions**; ARP-table MAC discovery auto-activates when the host's ARP table is visible (`network_mode: host` or bare-metal) — reading `/proc/net/arp` needs no capabilities |
-| Packaging | **Proxmox LXC** (`proxmox/ct-ipam.sh` host-side + `proxmox/install-ipam.sh` in-container, `ipam-update` for updates — no Docker inside), Docker image published to **GHCR (`ghcr.io/jwolvers/ipam.net`)** via GitHub Actions on `v*.*.*` / `v*.*.*-*` tags (`.github/workflows/docker-publish.yml` + `release.yml` for binaries), mirrored to Forgejo; or bare-metal systemd (`scripts/publish.sh`, `install/install.sh`). Repo: `github.com/JWolvers/ipam.net` | All unprivileged: `/proc/net/arp` is world-readable, ping uses unprivileged ICMP ping sockets (fallback: setcap'd system `ping`). A bridged LXC NIC or `network_mode: host` (no capabilities, just shared netns) is what enables MAC auto-discovery |
+| Packaging | **Proxmox LXC** (`proxmox/ct-ipam.sh` host-side GUI installer + `proxmox/install-ipam.sh` in-container + `ipam-update` for updates), or bare-metal systemd (`scripts/publish.sh` + `install/install.sh`). GitHub Actions (`.github/workflows/release.yml`) publishes self-contained single-file binaries as release assets on `v*.*.*` / `v*.*.*-*` tags; the installers download those. Repo: `github.com/JWolvers/ipam.net` | All unprivileged: `/proc/net/arp` is world-readable, ping uses unprivileged ICMP ping sockets (fallback: setcap'd system `ping`). A bridged LXC NIC (vmbr0) or running on the host is what enables MAC auto-discovery |
 | Vendor lookup | Embedded IEEE OUI database (`Resources/oui.csv.gz`, ~424 KB, 40k vendors) | Works fully offline in the container |
 | VNC console | noVNC 1.6.0 vendored in `wwwroot/vendor/novnc`, served through a server-side **WebSocket→TCP bridge** (`/ws/vnc`) | noVNC does the RFB auth in the browser; the bridge only pipes bytes and only to known device IPs |
 | VNC thumbnails | Server-side minimal RFB client (`VncScreenshotService`) → PNG via ImageSharp, stored as BLOB on the IP row, refreshed every 5 min during scans | No browser needed for thumbnails |
@@ -55,7 +55,7 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 | 14 | Remove device only if offline | `DeviceService.DeleteAsync` throws if any IP online; UI disables button when online | done |
 | 15 | Recycle bin for removed devices (restore / purge) | `IsDeleted` + `/recyclebin` page; restore re-checks IP conflicts | done |
 | 16 | Same IP on two devices at once impossible | App-level check (`IpConflictException`) + partial unique DB index | done |
-| 17 | Docker container | `Dockerfile` + `docker-compose.yml` (caps, volume, host-network note) | done |
+| 17 | Easy install without Docker | Proxmox LXC via `proxmox/ct-ipam.sh` (whiptail GUI), bare-metal via `install/install.sh`; release binaries on GitHub tags | done |
 | 18 | C# / Blazor | Blazor Server, .NET 10 | done |
 | 19 | Show manufacturer from MAC | Embedded IEEE OUI DB → `OuiLookupService`, shown in all device tables + device page | done |
 | 20 | VNC thumbnails of devices running a VNC server | Port scan detects VNC ports (configurable `vnc_ports`); `VncScreenshotService` captures RFB framebuffer → PNG every 5 min; thumbnails in device tables + device page | done |
@@ -92,8 +92,8 @@ Port lists and the default VNC password are stored in the DB via the Config page
 
 ## Known limitations
 
-- MAC auto-discovery needs the machine's real ARP table: native install (recommended) or Docker
-  `network_mode: host` (no capabilities). Bridge mode: ping alone can't reveal MACs (L3 vs L2) —
+- MAC auto-discovery needs the machine's real ARP table: run on the host or in a **bridged** LXC
+  (Proxmox `vmbr0`) — both unprivileged. Elsewhere, ping alone can't reveal MACs (L3 vs L2) —
   online IPs are claimed manually; everything stays unprivileged.
 - Unprivileged ping needs `net.ipv4.ping_group_range` to cover the app user, or a setcap'd `ping`
   binary (automatic fallback in `PingService`).
