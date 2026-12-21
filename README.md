@@ -168,10 +168,12 @@ namespace — still no capabilities, just not isolated) and remove the `ports:` 
 
 #### Publishing the image (Forgejo)
 
-Automatic: push a version tag and Forgejo Actions builds + pushes to the Forgejo registry:
+Automatic: push a version tag and CI (GitHub Actions and/or Forgejo Actions, whichever remote you
+push to) builds + pushes the image. Stable tags get `:latest`, beta tags get `:beta`:
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0     # image: <host>/<owner>/ipam:1.0.0 and :latest
+git tag v1.0.0 && git push origin v1.0.0            # image: ghcr.io/jwolvers/ipam.net:1.0.0 and :latest
+git tag v1.0.0-beta.1 && git push origin v1.0.0-beta.1   # image: ghcr.io/jwolvers/ipam.net:1.0.0-beta.1 and :beta
 ```
 
 One-time setup: create a token with `write:packages` scope in Forgejo (Settings → Applications),
