@@ -93,7 +93,20 @@ public static class PeerApi
                         g.Select(d => d.Mac).ToList(),
                         g.Key.StartsWith("mac:") ? null : g.Key);
                 }).ToList();
-            return Results.Ok(new PeerSnapshot(local.Name, PeerSyncService.NormalizeUrl(local.BaseUrl), subnets, devDtos));
+            // unclaimed online IPs of this site (in its subnets, not owned, not hidden here)
+            var onlineJson = (await db.AppSettings.AsNoTracking().FirstOrDefaultAsync(a => a.Key == DiscoveryCoordinator.LastOnlineKey))?.Value;
+            var hiddenJson = (await db.AppSettings.AsNoTracking().FirstOrDefaultAsync(a => a.Key == DeviceService.HiddenUnclaimedKey))?.Value;
+            var online = string.IsNullOrEmpty(onlineJson) ? new List<string>()
+                : System.Text.Json.JsonSerializer.Deserialize<List<string>>(onlineJson) ?? new List<string>();
+            var hiddenSet = string.IsNullOrEmpty(hiddenJson) ? new HashSet<string>()
+                : new HashSet<string>(System.Text.Json.JsonSerializer.Deserialize<List<string>>(hiddenJson) ?? new List<string>());
+            var owned = await db.DeviceIpAddresses.AsNoTracking().Where(i => !i.OwnerDeleted)
+                .Select(i => i.IpAddress).ToHashSetAsync();
+            var unclaimed = online
+                .Where(ip => subnets.Any(s => IpNet.Contains(s.Network, ip)) && !owned.Contains(ip) && !hiddenSet.Contains(ip))
+                .OrderBy(IpNet.ToUint)
+                .ToList();
+            return Results.Ok(new PeerSnapshot(local.Name, PeerSyncService.NormalizeUrl(local.BaseUrl), subnets, devDtos, unclaimed));
         });
 
         // Remote edit fan-out endpoints: apply locally if we have the device/IP.
@@ -178,6 +191,19 @@ public static class PeerApi
             }
             await db.SaveChangesAsync();
             return Results.Ok(new { applied = rows.Count });
+        });
+
+        // Hide/show an unclaimed online IP on this site (fan-out from another site).
+        app.MapPost("/api/peer/unclaimed/hide", async (HttpContext ctx) =>
+        {
+            using var scope = ctx.RequestServices.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
+            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            var req = await ctx.Request.ReadFromJsonAsync<PeerUnclaimedHide>();
+            if (req == null) return Results.BadRequest();
+            var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
+            await svc.SetUnclaimedHiddenLocalAsync(req.Ip, req.Hidden); // local only — no re-fan-out
+            return Results.Ok(new { ok = true });
         });
 
         // Split fan-out: take one MAC back out of its group.

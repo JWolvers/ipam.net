@@ -20,7 +20,17 @@
         {
             <div class="card discovered">
                 <div class="card-title">Unnamed device</div>
-                <div class="card-cidr"><code>@d.Mac</code>@(d.Vendor != null ? " · " + d.Vendor : "")</div>
+                <div class="card-cidr">
+                    @foreach (var m in (d.Macs ?? new List<string> { d.Mac }))
+                    {
+                        <code>@m</code>
+                    }
+                    @(d.Vendor != null ? " · " + d.Vendor : "")
+                    @foreach (var s in (d.SiteNames ?? new List<string>()))
+                    {
+                        <span class="badge manual">@s</span>
+                    }
+                </div>
                 <div class="card-chips">@IpChips(d)</div>
                 <div class="muted card-sub">last seen @Fmt(d.LastSeenAt)</div>
                 <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => Rename(d.Mac)">
@@ -33,18 +43,18 @@
                 </div>
             </div>
         }
-        @foreach (var ip in model.UnclaimedIps.OrderBy(IpNet.ToUint))
+        @foreach (var u in model.UnclaimedIps.OrderBy(x => IpNet.ToUint(x.Ip)))
         {
             <div class="card discovered">
-                <div class="card-title"><code>@ip</code></div>
-                <div class="card-cidr">online — not assigned to any device</div>
-                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(ip)">
-                    <input type="text" @bind="claimMac[ip]" placeholder="MAC (required)" />
-                    <input type="text" @bind="claimName[ip]" placeholder="Name (optional)" />
+                <div class="card-title"><code>@u.Ip</code></div>
+                <div class="card-cidr">online — not assigned to any device @if (u.SiteName != null) { <span class="badge manual">@u.SiteName</span> }</div>
+                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(u.Ip)">
+                    <input type="text" @bind="claimMac[u.Ip]" placeholder="MAC (required)" />
+                    <input type="text" @bind="claimName[u.Ip]" placeholder="Name (optional)" />
                     <button class="btn small primary" type="submit">Create device</button>
                 </form>
-                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(ip)">
-                    <select @bind="claimDev[ip]">
+                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(u.Ip)">
+                    <select @bind="claimDev[u.Ip]">
                         <option value="">— assign to device —</option>
                         @foreach (var d in model.Devices)
                         {
@@ -54,7 +64,7 @@
                     <button class="btn small" type="submit">Assign IP</button>
                 </form>
                 <div class="card-actions">
-                    <button class="btn small" @onclick="() => HideIp(ip)">Hide</button>
+                    <button class="btn small" @onclick="() => HideIp(u.Ip)" title="@(u.SiteName != null ? "Hide on " + u.SiteName : "Hide")">Hide</button>
                 </div>
             </div>
         }
@@ -196,9 +206,9 @@ else
     {
         model = await Devices.GetMergedDashboardAsync();
         rename = model.UnnamedDevices.ToDictionary(d => d.Mac, d => d.Name ?? "");
-        claimMac = model.UnclaimedIps.ToDictionary(ip => ip, _ => "");
-        claimName = model.UnclaimedIps.ToDictionary(ip => ip, _ => "");
-        claimDev = model.UnclaimedIps.ToDictionary(ip => ip, _ => "");
+        claimMac = model.UnclaimedIps.ToDictionary(u => u.Ip, _ => "");
+        claimName = model.UnclaimedIps.ToDictionary(u => u.Ip, _ => "");
+        claimDev = model.UnclaimedIps.ToDictionary(u => u.Ip, _ => "");
     }
 
     private async Task AddDevice()

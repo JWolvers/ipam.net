@@ -181,7 +181,15 @@ public class DeviceService
         }
     }
 
+    /// <summary>Hides/shows an unclaimed online IP locally and on all connected peer sites.</summary>
     public async Task SetUnclaimedHiddenAsync(string ip, bool hidden)
+    {
+        await SetUnclaimedHiddenLocalAsync(ip, hidden);
+        await _peer.FanOutUnclaimedHideAsync(ip, hidden);
+    }
+
+    /// <summary>Local-only variant (used by the peer API so the fan-out is not sent back).</summary>
+    public async Task SetUnclaimedHiddenLocalAsync(string ip, bool hidden)
     {
         var set = await GetHiddenUnclaimedAsync();
         if (hidden) set.Add(ip); else set.Remove(ip);
@@ -223,7 +231,8 @@ public class DeviceService
             .ToList();
 
         var ownedIps = new HashSet<string>(devices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
-        var unclaimed = await GetUnclaimedAsync(subnets, null, ownedIps);
+        var unclaimed = (await GetUnclaimedAsync(subnets, null, ownedIps))
+            .Select(ip => new UnclaimedIpDto(ip)).ToList();
 
         var stats = new List<SubnetStatDto>();
         foreach (var s in subnets)
@@ -234,7 +243,7 @@ public class DeviceService
                 .Distinct()
                 .ToList();
             var devDtos = devIds.Select(id => dtoByMember[id]).Distinct().ToList();
-            var unclaimedCount = unclaimed.Count(ip => IpNet.Contains(s.Network, ip));
+            var unclaimedCount = unclaimed.Count(u => IpNet.Contains(s.Network, u.Ip));
             stats.Add(new SubnetStatDto(s.Id, s.Name, s.Network, devDtos.Count, devDtos.Count(d => d.Online), devDtos.Count(IsUnnamed), unclaimedCount, IpNet.SubnetKey(s.Network), new List<string> { LocalSiteName() }));
         }
 
@@ -260,7 +269,8 @@ public class DeviceService
 
         var allDevices = await LoadDevices(includeDeleted: false);
         var ownedIps = new HashSet<string>(allDevices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
-        var unclaimed = await GetUnclaimedAsync(new List<Subnet> { subnet }, subnet.Id, ownedIps);
+        var unclaimed = (await GetUnclaimedAsync(new List<Subnet> { subnet }, subnet.Id, ownedIps))
+            .Select(ip => new UnclaimedIpDto(ip)).ToList();
         var hiddenUnclaimed = (await GetHiddenUnclaimedAsync())
             .Where(ip => IpNet.Contains(subnet.Network, ip))
             .OrderBy(IpNet.ToUint)
@@ -603,10 +613,12 @@ public class DeviceService
 
     public async Task AddIpByMacAsync(string mac, string ip)
     {
-        var dev = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted)
-            ?? throw new InvalidOperationException("Device not found on this site (it may live on a peer site).");
-        await AddIpAsync(dev.Id, ip);
-        await _peer.FanOutIpAddAsync(mac, ip.Trim());
+        var dev = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
+        if (dev != null)
+            await AddIpAsync(dev.Id, ip); // also fans the IP add out to peers
+        else
+            // the device lives on a peer site — let that site apply the IP
+            await _peer.FanOutIpAddAsync(mac, ip.Trim());
     }
 
     public async Task RemoveIpByMacAsync(string mac, string ip)
@@ -836,6 +848,18 @@ public class DeviceService
         // remote IPs are merged in, remote-only devices are added with their site
         var devices = await MergeWithPeersAsync(local.Devices, onlyNetwork: null);
 
+        // discovered cards are merged too: unnamed devices + unclaimed online IPs from ALL sites
+        var unnamed = devices.Where(d => IsUnnamed(d) && !d.IsHidden && d.IpAddresses.Count > 0)
+            .OrderByDescending(d => d.LastSeenAt).ToList();
+        var unclaimed = local.UnclaimedIps.ToList();
+        foreach (var (site, snap) in peers)
+        {
+            if (snap?.UnclaimedIps == null) continue;
+            foreach (var ip in snap.UnclaimedIps)
+                unclaimed.Add(new UnclaimedIpDto(ip, snap.SiteUrl, snap.SiteName));
+        }
+        unclaimed = unclaimed.OrderBy(u => IpNet.ToUint(u.Ip)).ToList();
+
         // merged subnet cards: one card per unique network, labeled with all sites that have it
         var byNetwork = new Dictionary<string, (List<string> Sites, int LocalId, string Name)>();
         foreach (var s in local.SubnetStats)
@@ -855,12 +879,12 @@ public class DeviceService
         foreach (var (network, (sites, localId, name)) in byNetwork.OrderBy(kv => IpNet.ParseCidr(kv.Key).Network))
         {
             var devs = devices.Where(d => d.IpAddresses.Any(i => i.SubnetNetwork == network || IpNet.Contains(network, i.IpAddress))).ToList();
-            var unclaimed = local.UnclaimedIps.Count(ip => IpNet.Contains(network, ip));
+            var unclaimedCount = unclaimed.Count(u => IpNet.Contains(network, u.Ip));
             stats.Add(new SubnetStatDto(localId, name, network, devs.Count, devs.Count(d => d.Online),
-                devs.Count(IsUnnamed), unclaimed, IpNet.SubnetKey(network), sites));
+                devs.Count(IsUnnamed), unclaimedCount, IpNet.SubnetKey(network), sites));
         }
 
-        return new DashboardModel(local.UnnamedDevices, local.UnclaimedIps, stats, devices.OrderBy(d => d.Name ?? d.Mac).ToList());
+        return new DashboardModel(unnamed, unclaimed, stats, devices.OrderBy(d => d.Name ?? d.Mac).ToList());
     }
 
     /// <summary>Subnet page merged across all sites that have this network (overlapping subnets combine).</summary>
@@ -901,7 +925,15 @@ public class DeviceService
         var allDevices = await LoadDevices(includeDeleted: false);
         var ownedIps = new HashSet<string>(allDevices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
         var subnets = localSubnet != null ? new List<Subnet> { localSubnet } : new List<Subnet>();
-        var unclaimed = await GetUnclaimedAsync(subnets, localSubnet?.Id, ownedIps);
+        var unclaimed = (await GetUnclaimedAsync(subnets, localSubnet?.Id, ownedIps))
+            .Select(ip => new UnclaimedIpDto(ip)).ToList();
+        foreach (var (site, snap) in peers)
+        {
+            if (snap?.UnclaimedIps == null) continue;
+            foreach (var ip in snap.UnclaimedIps.Where(ip => IpNet.Contains(network, ip)))
+                unclaimed.Add(new UnclaimedIpDto(ip, snap.SiteUrl, snap.SiteName));
+        }
+        unclaimed = unclaimed.OrderBy(u => IpNet.ToUint(u.Ip)).ToList();
         var hiddenUnclaimed = (await GetHiddenUnclaimedAsync()).Where(ip => IpNet.Contains(network, ip)).OrderBy(IpNet.ToUint).ToList();
 
         var stat = new SubnetStatDto(localSubnet?.Id ?? 0, name, network, dtos.Count, online.Count, unnamed.Count, unclaimed.Count, IpNet.SubnetKey(network), sites);

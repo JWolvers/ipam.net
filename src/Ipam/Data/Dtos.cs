@@ -47,12 +47,15 @@ public record SubnetStatDto(
     string Key,          // base64url(Network) — route key for the merged subnet page
     List<string> Sites); // names of all sites that have this network
 
-public record DashboardModel(List<DeviceDto> UnnamedDevices, List<string> UnclaimedIps, List<SubnetStatDto> SubnetStats, List<DeviceDto> Devices);
+/// <summary>An online IP not assigned to any device. SiteBaseUrl "" = local site; otherwise the peer site that discovered it.</summary>
+public record UnclaimedIpDto(string Ip, string SiteBaseUrl = "", string? SiteName = null);
+
+public record DashboardModel(List<DeviceDto> UnnamedDevices, List<UnclaimedIpDto> UnclaimedIps, List<SubnetStatDto> SubnetStats, List<DeviceDto> Devices);
 
 public record SubnetModel(
     SubnetStatDto Subnet,
     List<DeviceDto> Unnamed,
-    List<string> Unclaimed,
+    List<UnclaimedIpDto> Unclaimed,
     List<string> HiddenUnclaimed,
     List<DeviceDto> Online,
     List<DeviceDto> Offline,

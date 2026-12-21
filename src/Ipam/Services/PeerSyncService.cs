@@ -13,7 +13,8 @@ public record RemoteIpDto(int Id, string IpAddress, string? Network, bool Online
 public record RemoteDeviceDto(string Mac, string? Name, bool IsHidden, DateTime? LastSeenAt, List<RemoteIpDto> Ips,
     List<string>? Macs = null, string? GroupKey = null);
 public record RemoteSubnetDto(int Id, string Name, string Network);
-public record PeerSnapshot(string SiteName, string SiteUrl, List<RemoteSubnetDto> Subnets, List<RemoteDeviceDto> Devices);
+public record PeerSnapshot(string SiteName, string SiteUrl, List<RemoteSubnetDto> Subnets, List<RemoteDeviceDto> Devices,
+    List<string>? UnclaimedIps = null); // online IPs in this site's subnets, not owned by any device, not hidden there
 
 public record PeerRequest(string Name, string Url, string Secret);
 public record PeerAccept(string Url, string Key);
@@ -23,6 +24,8 @@ public record PeerIpChange(string Mac, string Ip);
 public record PeerMerge(string GroupKey, List<string> Macs, string? Name);
 
 public record PeerSplit(string Mac, string GroupKey);
+
+public record PeerUnclaimedHide(string Ip, bool Hidden);
 
 /// <summary>
 /// Peer-to-peer multi-site support. No master/slave: every instance keeps its own devices,
@@ -256,4 +259,7 @@ public class PeerSyncService
 
     public Task FanOutSplitAsync(string mac, string groupKey) =>
         PostToPeersAsync("/api/peer/device/split", new PeerSplit(mac, groupKey));
+
+    public Task FanOutUnclaimedHideAsync(string ip, bool hidden) =>
+        PostToPeersAsync("/api/peer/unclaimed/hide", new PeerUnclaimedHide(ip, hidden));
 }
