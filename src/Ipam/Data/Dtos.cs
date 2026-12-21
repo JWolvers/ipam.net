@@ -12,7 +12,8 @@ public record IpDto(
     int? VncPort,
     string? HttpUrl,
     string? OpenPorts,
-    bool HasThumbnail);
+    bool HasThumbnail,
+    string SiteBaseUrl = ""); // "" = local site; otherwise remote site base URL (for web/console/thumbnail links)
 
 public record VncConsoleInfo(int IpId, int DeviceId, string IpAddress, int Port, string? Password);
 
@@ -30,10 +31,28 @@ public record DeviceDto(
     DateTime? DeletedAt,
     DateTime? LastSeenAt,
     bool Online,
-    List<IpDto> IpAddresses);
+    List<IpDto> IpAddresses,
+    string? SiteName = null); // null = local device row; otherwise the site that owns the row
 
-public record SubnetStatDto(int Id, string Name, string Network, int DeviceCount, int OnlineCount, int UnnamedCount, int UnclaimedCount);
+public record SubnetStatDto(
+    int Id,              // local subnet id, or 0 when only remote sites have this network
+    string Name,
+    string Network,
+    int DeviceCount,
+    int OnlineCount,
+    int UnnamedCount,
+    int UnclaimedCount,
+    string Key,          // base64url(Network) — route key for the merged subnet page
+    List<string> Sites); // names of all sites that have this network
 
 public record DashboardModel(List<DeviceDto> UnnamedDevices, List<string> UnclaimedIps, List<SubnetStatDto> SubnetStats, List<DeviceDto> Devices);
 
-public record SubnetModel(SubnetStatDto Subnet, List<DeviceDto> Unnamed, List<string> Unclaimed, List<string> HiddenUnclaimed, List<DeviceDto> Online, List<DeviceDto> Offline, List<DeviceDto> Hidden);
+public record SubnetModel(
+    SubnetStatDto Subnet,
+    List<DeviceDto> Unnamed,
+    List<string> Unclaimed,
+    List<string> HiddenUnclaimed,
+    List<DeviceDto> Online,
+    List<DeviceDto> Offline,
+    List<DeviceDto> Hidden,
+    int? LocalSubnetId); // set when a local subnet exists for this network (enables "Scan now")

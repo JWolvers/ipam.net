@@ -120,6 +120,40 @@ Unclaimed online IPs (ping found them, no device owns them) are listed on the da
 subnet pages — claim them there by entering the device's MAC (and optional name), or assign
 the IP to an existing device. Devices can also be added manually from the dashboard.
 
+### Automatic IP / device updating
+
+Each scan reconciles automatically:
+
+- a device that got a **new IP** (seen via its MAC) gets the new IP added and the old IP removed —
+  but only when the device is still reachable via another IP (any subnet); if it is offline everywhere,
+  its IPs are kept (it may just be offline),
+- if an IP is now used by a **different device** (different MAC), it is removed from the old device —
+  even if that device is offline,
+- an offline device that ends up with **no IP addresses left** is moved to the **recycle bin**
+  automatically (manually added devices without any IP are never auto-removed).
+
+## Multi-site (connect several IPAM instances)
+
+Run one instance per site/location and connect them peer-to-peer — **no master/slave**, any number
+of sites (2, 3, …). Each site keeps its own subnets, devices and IPs and scans its own network;
+the web UI merges everything:
+
+- the dashboard shows **all devices from all sites** (devices are global, identified by MAC) and
+  one subnet card per network, labeled with every site that has that subnet,
+- subnet pages are **merged when networks overlap** (even identical ones) and all subnet pages of
+  all sites are always in the menu,
+- an IP is unique **per site** — two sites may assign the same IP to different devices,
+- edits (rename, hide, remove, add/remove IP, VNC password) made on any site are applied there and
+  **fanned out to all connected peers**, so you can manage any device from any site's web UI,
+- connecting: on site A open Configuration → "Add site" with B's URL (`http://10.0.0.5:8080` or
+  IPv6 `http://[fd00::10]:8080`) and a shared secret; on site B the incoming connection shows as
+  *pending* in Configuration → "Confirm" — **both sides must confirm**. The same page lists all
+  connected sites and lets you remove them. Set this site's own name/URL there too
+  (`SITE_NAME` / `SITE_URL` env vars).
+- remote devices show a site badge; their Web/VNC/console links open the owning site's page.
+- peer traffic is authenticated with the per-pair shared secret (`X-Ipam-Peer-Url` + `X-Ipam-Peer-Key`
+  headers) — only confirmed peers can exchange data.
+
 On a plain Linux host, unprivileged ping needs the sysctl
 `net.ipv4.ping_group_range="0 65534"` to cover the app user
 (`sudo sysctl -w net.ipv4.ping_group_range="0 65534"`, once; the Proxmox installer does this).
@@ -133,6 +167,8 @@ On a plain Linux host, unprivileged ping needs the sysctl
 | `DATA_PATH` | `ipam.db` (content root) / `/var/lib/ipam/ipam.db` (systemd) | SQLite database file |
 | `POLL_INTERVAL_SECONDS` | `30` | Discovery scan interval |
 | `ONLINE_WINDOW_SECONDS` | `120` | "Online" window after last ping reply |
+| `SITE_NAME` | hostname | This site's display name (multi-site) |
+| `SITE_URL` | first `ASPNETCORE_URLS` | URL peers use to reach this site, e.g. `http://192.168.1.10:8080` or `http://[fd00::10]:8080` |
 
 Port lists (`scan_ports`, `vnc_ports`, `http_ports`, e.g. `80,443,5900-5905`) and the
 default VNC password are **not** env vars — they are stored in the database and edited on

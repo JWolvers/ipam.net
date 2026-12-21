@@ -64,4 +64,16 @@ public static class IpNet
             throw new FormatException($"'{mac}' is not a valid MAC address.");
         return string.Join(":", Enumerable.Range(0, 6).Select(i => hex.Substring(i * 2, 2)));
     }
+
+    /// <summary>URL-safe base64 key for a subnet network (used in the /subnet/n/{key} route).</summary>
+    public static string SubnetKey(string network) =>
+        Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(network))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    public static string SubnetKeyDecode(string key)
+    {
+        var s = key.Replace('-', '+').Replace('_', '/');
+        while (s.Length % 4 != 0) s += "=";
+        return System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(s));
+    }
 }

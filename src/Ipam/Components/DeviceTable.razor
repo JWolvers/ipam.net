@@ -21,13 +21,17 @@
                 @if (ShowRename)
                 {
                     <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => Rename(d)">
-                        <input type="text" @bind="names[d.Id]" placeholder="name this device" />
+                        <input type="text" @bind="names[d.Mac]" placeholder="name this device" />
                         <button class="btn small primary" type="submit">Save</button>
                     </form>
                 }
                 else
                 {
                     @(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)
+                    @if (d.SiteName != null)
+                    {
+                        <span class="badge" title="managed at peer site">@d.SiteName</span>
+                    }
                 }
             </td>
             <td><code>@d.Mac</code></td>
@@ -36,20 +40,20 @@
                 @{ var thumb = d.IpAddresses.FirstOrDefault(i => i.HasThumbnail); }
                 @if (thumb != null)
                 {
-                    <a href="/console/@thumb.Id" title="Open VNC console"><img src="/thumbnail/@thumb.Id" style="height:54px; border-radius:4px; border:1px solid var(--border);" alt="screen" /></a>
+                    <a href="@(thumb.SiteBaseUrl)/console/@thumb.Id" title="Open VNC console" target="@(thumb.SiteBaseUrl == "" ? null : "_blank")"><img src="@(thumb.SiteBaseUrl)/thumbnail/@thumb.Id" style="height:54px; border-radius:4px; border:1px solid var(--border);" alt="screen" /></a>
                 }
             </td>
             <td>
                 @foreach (var ip in d.IpAddresses)
                 {
-                    <span class="ipchip @(ip.Online ? "online" : "offline")" title="@IpTitle(ip)">@ip.IpAddress</span>
+                    <span class="ipchip @(ip.Online ? "online" : "offline")" title="@IpTitle(ip)">@ip.IpAddress@(ip.SiteBaseUrl == "" ? "" : $" ({SiteShort(ip)})")</span>
                     @if (ip.HttpUrl != null)
                     {
-                        <a class="btn small" href="/web/@ip.Id" title="Open web interface (@ip.HttpUrl)">Web</a>
+                        <a class="btn small" href="@(ip.SiteBaseUrl)/web/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="Open web interface (@ip.HttpUrl)">Web</a>
                     }
                     @if (ip.VncPort != null)
                     {
-                        <a class="btn small" href="/console/@ip.Id" title="Open VNC console (port @ip.VncPort)">VNC</a>
+                        <a class="btn small" href="@(ip.SiteBaseUrl)/console/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="Open VNC console (port @ip.VncPort)">VNC</a>
                     }
                     @if (!string.IsNullOrEmpty(ip.OpenPorts))
                     {
@@ -60,16 +64,16 @@
             <td>@Fmt(d.LastSeenAt)</td>
             <td>@(d.Online ? "online" : "offline")</td>
             <td>
-                <a class="btn small" href="/device/@d.Id">Edit</a>
+                <a class="btn small" href="/device/@d.Mac">Edit</a>
                 @if (ShowUnhide)
                 {
-                    <button class="btn small" @onclick="() => OnHide.InvokeAsync(d.Id)">Unhide</button>
+                    <button class="btn small" @onclick="() => OnHide.InvokeAsync(d.Mac)">Unhide</button>
                 }
                 else
                 {
-                    <button class="btn small" @onclick="() => OnHide.InvokeAsync(d.Id)">Hide</button>
+                    <button class="btn small" @onclick="() => OnHide.InvokeAsync(d.Mac)">Hide</button>
                 }
-                <button class="btn small danger" @onclick="() => OnDelete.InvokeAsync(d.Id)" disabled="@d.Online"
+                <button class="btn small danger" @onclick="() => OnDelete.InvokeAsync(d.Mac)" disabled="@d.Online"
                         title="@(d.Online ? "Device is online — only offline devices can be removed" : "Move to recycle bin")">Remove</button>
             </td>
         </tr>
@@ -81,22 +85,25 @@
     [Parameter] public List<DeviceDto> Devices { get; set; } = new();
     [Parameter] public bool ShowRename { get; set; }
     [Parameter] public bool ShowUnhide { get; set; }
-    [Parameter] public EventCallback<(int Id, string Name)> OnRename { get; set; }
-    [Parameter] public EventCallback<int> OnDelete { get; set; }
-    [Parameter] public EventCallback<int> OnHide { get; set; }
+    [Parameter] public EventCallback<(string Mac, string Name)> OnRename { get; set; }
+    [Parameter] public EventCallback<string> OnDelete { get; set; }
+    [Parameter] public EventCallback<string> OnHide { get; set; }
 
-    private readonly Dictionary<int, string> names = new();
+    private readonly Dictionary<string, string> names = new();
     private readonly TableSort<DeviceDto> sort = DeviceSort.Create("name");
 
     protected override void OnParametersSet()
     {
         foreach (var d in Devices)
-            if (!names.ContainsKey(d.Id))
-                names[d.Id] = d.Name ?? "";
+            if (!names.ContainsKey(d.Mac))
+                names[d.Mac] = d.Name ?? "";
     }
 
     private async Task Rename(DeviceDto d) =>
-        await OnRename.InvokeAsync((d.Id, names.TryGetValue(d.Id, out var n) ? n : ""));
+        await OnRename.InvokeAsync((d.Mac, names.TryGetValue(d.Mac, out var n) ? n : ""));
+
+    private static string SiteShort(IpDto ip) =>
+        ip.SiteBaseUrl == "" ? "" : new Uri(ip.SiteBaseUrl).Host;
 
     private static string IpTitle(IpDto ip)
     {

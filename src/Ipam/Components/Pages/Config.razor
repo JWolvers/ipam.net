@@ -1,6 +1,7 @@
 @page "/config"
 @inject AdminAuthState Auth
 @inject DeviceService Devices
+@inject PeerSyncService Peers
 @inject IpamSettings Settings
 @implements IDisposable
 
@@ -80,6 +81,71 @@ else
     </form>
     <p class="muted">Used for VNC thumbnails and the live console. Devices running a VNC server (ports 5900–5905) are detected automatically during scans.</p>
 
+    <h2>Sites (multi-site, peer-to-peer — no master/slave)</h2>
+    @if (sites == null)
+    {
+        <p class="muted">Loading…</p>
+    }
+    else
+    {
+        var local = sites.First(s => s.IsLocal);
+        <h3>This site</h3>
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveLocalSite">
+            <input type="text" @bind="localSiteName" placeholder="Site name" />
+            <input type="text" @bind="localSiteUrl" placeholder="URL reachable by peers, e.g. http://192.168.1.10:8080 or http://[fd00::10]:8080" style="width:380px;" />
+            <button class="btn" type="submit">Save</button>
+        </form>
+        <p class="muted">Current: <strong>@local.Name</strong> — <code>@local.BaseUrl</code></p>
+
+        <h3>Connected sites</h3>
+        var peerList = sites.Where(s => !s.IsLocal).ToList();
+        @if (peerList.Count == 0)
+        {
+            <p class="muted">No peer sites yet. Add one below — it will show up as a pending incoming connection there and must be confirmed in that site's Configuration page too.</p>
+        }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>Name</th><th>URL</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var p in peerList)
+                {
+                    <tr>
+                        <td>@p.Name</td>
+                        <td><code>@p.BaseUrl</code></td>
+                        <td>
+                            @if (p.Status == Site.StatusConfirmed)
+                            {
+                                <span class="badge online">confirmed</span>
+                            }
+                            else
+                            {
+                                <span class="badge warn">pending — confirm on both sides</span>
+                            }
+                        </td>
+                        <td>
+                            @if (p.Status != Site.StatusConfirmed)
+                            {
+                                <button class="btn small primary" @onclick="() => ConfirmPeer(p.Id)">Confirm</button>
+                            }
+                            <button class="btn small danger" @onclick="() => RemovePeer(p.Id)">Remove</button>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+
+        <h3>Add site</h3>
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="AddPeer">
+            <input type="text" @bind="peerName" placeholder="Site name (e.g. Branch office)" />
+            <input type="text" @bind="peerUrl" placeholder="URL, e.g. http://10.0.0.5:8080" style="width:300px;" />
+            <input type="password" @bind="peerSecret" placeholder="Shared secret (enter the same on the other site)" style="width:260px;" />
+            <button class="btn primary" type="submit">Connect</button>
+        </form>
+        <p class="muted">Both sites must confirm the connection in their own Configuration page before data is exchanged. Each site keeps its own subnets; the same subnet may exist on several sites (an IP is unique per site, not globally). Devices are global by MAC and may have IPs from any site.</p>
+    }
+
     <h2>Settings</h2>
     <table class="kv">
         <tr><td>Poll interval</td><td>@Settings.PollIntervalSeconds s</td></tr>
@@ -93,6 +159,12 @@ else
 @code {
     private bool authed;
     private List<Subnet>? subnets;
+    private List<Site>? sites;
+    private string localSiteName = "";
+    private string localSiteUrl = "";
+    private string peerName = "";
+    private string peerUrl = "";
+    private string peerSecret = "";
     private string name = "";
     private string network = "";
     private string defaultVncPassword = "";
@@ -120,6 +192,10 @@ else
     private async Task Load()
     {
         subnets = await Devices.GetSubnetsAsync();
+        sites = await Peers.GetSitesAsync();
+        var local = sites.First(s => s.IsLocal);
+        localSiteName = local.Name;
+        localSiteUrl = local.BaseUrl;
         defaultVncPassword = await Devices.GetSettingAsync(DeviceService.DefaultVncPasswordKey) ?? "";
         scanPorts = await Devices.GetSettingAsync(DeviceService.ScanPortsKey) ?? DeviceService.DefaultScanPorts;
         vncPorts = await Devices.GetSettingAsync(DeviceService.VncPortsKey) ?? DeviceService.DefaultVncPorts;
@@ -164,6 +240,37 @@ else
     private async Task Remove(int id)
     {
         try { error = null; await Devices.RemoveSubnetAsync(id); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task SaveLocalSite()
+    {
+        try { error = null; await Peers.UpdateLocalSiteAsync(localSiteName, localSiteUrl); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task AddPeer()
+    {
+        try
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(peerSecret)) { error = "A shared secret is required."; return; }
+            await Peers.AddPeerAsync(peerName, peerUrl, peerSecret);
+            peerName = peerUrl = peerSecret = "";
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task ConfirmPeer(int id)
+    {
+        try { error = null; await Peers.ConfirmPeerAsync(id); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task RemovePeer(int id)
+    {
+        try { error = null; await Peers.RemovePeerAsync(id); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 

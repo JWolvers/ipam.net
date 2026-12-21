@@ -10,9 +10,9 @@
 
         @foreach (var s in subnets)
         {
-            <NavLink href="@($"/subnet/{s.Id}")" class="navlink">
+            <NavLink href="@($"/subnet/n/{s.Key}")" class="navlink">
                 <i class="bx bx-network-chart"></i>
-                <span class="navlabel">@s.Name<span class="cidr">@s.Network</span></span>
+                <span class="navlabel">@s.Name<span class="cidr">@s.Network · @string.Join(", ", s.Sites)</span></span>
             </NavLink>
         }
     </nav>
@@ -28,10 +28,10 @@
 </div>
 
 @code {
-    private List<Subnet> subnets = new();
+    private List<SubnetStatDto> subnets = new();
 
     protected override async Task OnInitializedAsync()
     {
-        subnets = await Devices.GetSubnetsAsync();
+        subnets = await Devices.GetMergedSubnetListAsync();
     }
 }

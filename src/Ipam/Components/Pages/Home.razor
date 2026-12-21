@@ -23,13 +23,13 @@
                 <div class="card-cidr"><code>@d.Mac</code>@(d.Vendor != null ? " · " + d.Vendor : "")</div>
                 <div class="card-chips">@IpChips(d)</div>
                 <div class="muted card-sub">last seen @Fmt(d.LastSeenAt)</div>
-                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => Rename(d.Id)">
-                    <input type="text" @bind="rename[d.Id]" placeholder="name this device" />
+                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => Rename(d.Mac)">
+                    <input type="text" @bind="rename[d.Mac]" placeholder="name this device" />
                     <button class="btn small primary" type="submit">Save</button>
                 </form>
                 <div class="card-actions">
-                    <a class="btn small" href="/device/@d.Id">Edit</a>
-                    <button class="btn small" @onclick="() => Hide(d.Id)">Hide</button>
+                    <a class="btn small" href="/device/@d.Mac">Edit</a>
+                    <button class="btn small" @onclick="() => Hide(d.Mac)">Hide</button>
                 </div>
             </div>
         }
@@ -45,10 +45,10 @@
                 </form>
                 <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(ip)">
                     <select @bind="claimDev[ip]">
-                        <option value="0">— assign to device —</option>
+                        <option value="">— assign to device —</option>
                         @foreach (var d in model.Devices)
                         {
-                            <option value="@d.Id">@(string.IsNullOrWhiteSpace(d.Name) ? d.Mac : d.Name)</option>
+                            <option value="@d.Mac">@(string.IsNullOrWhiteSpace(d.Name) ? d.Mac : d.Name)</option>
                         }
                     </select>
                     <button class="btn small" type="submit">Assign IP</button>
@@ -87,6 +87,12 @@ else
                     <span class="badge warn">@s.UnclaimedCount unclaimed IPs</span>
                 }
             </div>
+            <div>
+                @foreach (var site in s.Sites)
+                {
+                    <span class="badge manual">@site</span>
+                }
+            </div>
         </div>
     }
     </div>
@@ -114,13 +120,13 @@ else
         @foreach (var d in devicesSort.Apply(model.Devices))
         {
             <tr>
-                <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)</td>
+                <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)@if (d.SiteName != null) { <span class="badge" title="managed at peer site">@d.SiteName</span> }</td>
                 <td><code>@d.Mac</code></td>
                 <td>@(d.Vendor ?? "—")</td>
                 <td>@IpChips(d)</td>
                 <td>@Fmt(d.LastSeenAt)</td>
                 <td>@StatusBadge(d)</td>
-                <td><a class="btn small" href="/device/@d.Id">Edit</a></td>
+                <td><a class="btn small" href="/device/@d.Mac">Edit</a></td>
             </tr>
         }
         </tbody>
@@ -151,10 +157,10 @@ else
     private DashboardModel? model;
     private bool showAdd;
     private readonly TableSort<DeviceDto> devicesSort = DeviceSort.Create("name");
-    private Dictionary<int, string> rename = new();
+    private Dictionary<string, string> rename = new();
     private Dictionary<string, string> claimMac = new();
     private Dictionary<string, string> claimName = new();
-    private Dictionary<string, int> claimDev = new();
+    private Dictionary<string, string> claimDev = new();
     private string newMac = "";
     private string newName = "";
     private string newIp = "";
@@ -173,11 +179,11 @@ else
 
     private async Task Load()
     {
-        model = await Devices.GetDashboardAsync();
-        rename = model.UnnamedDevices.ToDictionary(d => d.Id, d => d.Name ?? "");
+        model = await Devices.GetMergedDashboardAsync();
+        rename = model.UnnamedDevices.ToDictionary(d => d.Mac, d => d.Name ?? "");
         claimMac = model.UnclaimedIps.ToDictionary(ip => ip, _ => "");
         claimName = model.UnclaimedIps.ToDictionary(ip => ip, _ => "");
-        claimDev = model.UnclaimedIps.ToDictionary(ip => ip, _ => 0);
+        claimDev = model.UnclaimedIps.ToDictionary(ip => ip, _ => "");
     }
 
     private async Task AddDevice()
@@ -209,30 +215,30 @@ else
         try
         {
             error = null;
-            var devId = claimDev[ip];
-            if (devId == 0) { error = "Choose a device first."; return; }
-            await Devices.AddIpAsync(devId, ip);
+            var mac = claimDev[ip];
+            if (string.IsNullOrEmpty(mac)) { error = "Choose a device first."; return; }
+            await Devices.AddIpByMacAsync(mac, ip);
             await Load();
         }
         catch (Exception ex) { error = ex.Message; }
     }
 
-    private void Open(SubnetStatDto s) => Nav.NavigateTo("/subnet/" + s.Id);
+    private void Open(SubnetStatDto s) => Nav.NavigateTo("/subnet/n/" + s.Key);
 
-    private async Task Rename(int id)
+    private async Task Rename(string mac)
     {
         try
         {
             error = null;
-            await Devices.RenameAsync(id, rename.TryGetValue(id, out var n) ? n : null);
+            await Devices.RenameByMacAsync(mac, rename.TryGetValue(mac, out var n) ? n : null);
             await Load();
         }
         catch (Exception ex) { error = ex.Message; }
     }
 
-    private async Task Hide(int id)
+    private async Task Hide(string mac)
     {
-        try { error = null; await Devices.SetHiddenAsync(id, true); await Load(); }
+        try { error = null; await Devices.SetHiddenByMacAsync(mac, true); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
@@ -243,7 +249,7 @@ else
     }
 
     private static MarkupString IpChips(DeviceDto d) => new(string.Join(" ",
-        d.IpAddresses.Select(i => $"<span class=\"ipchip {(i.Online ? "online" : "offline")}\">{i.IpAddress}</span>")));
+        d.IpAddresses.Select(i => $"<span class=\"ipchip {(i.Online ? "online" : "offline")}\">{i.IpAddress}{(i.SiteBaseUrl == "" ? "" : $" ({new Uri(i.SiteBaseUrl).Host})")}</span>")));
 
     private static MarkupString StatusBadge(DeviceDto d) => new(d.Online
         ? "<span class=\"badge online\">online</span>"

@@ -14,6 +14,8 @@ var settings = new IpamSettings
     AdminSecret = builder.Configuration["ADMIN_SECRET"] ?? "ipam-dev-secret-change-me",
     PollIntervalSeconds = int.TryParse(builder.Configuration["POLL_INTERVAL_SECONDS"], out var p) && p >= 5 ? p : 30,
     OnlineWindowSeconds = int.TryParse(builder.Configuration["ONLINE_WINDOW_SECONDS"], out var w) && w > 0 ? w : 120,
+    SiteName = builder.Configuration["SITE_NAME"] ?? "",
+    SiteUrl = builder.Configuration["SITE_URL"] ?? "",
 };
 builder.Services.AddSingleton(settings);
 
@@ -34,6 +36,8 @@ builder.Services.AddSingleton<PortScanService>();
 builder.Services.AddSingleton<VncScreenshotService>();
 builder.Services.AddSingleton<DiscoveryCoordinator>();
 builder.Services.AddHostedService<DiscoveryService>();
+builder.Services.AddSingleton<PeerSyncService>();
+builder.Services.AddHttpClient();
 
 var app = builder.Build();
 
@@ -43,6 +47,8 @@ using (var scope = app.Services.CreateScope())
     db.Database.EnsureCreated();
     // Lightweight schema upgrades for databases created by older versions.
     EnsureColumn(db, "Devices", "VncPassword", "TEXT NULL");
+    EnsureColumn(db, "Subnets", "SiteId", "INTEGER NOT NULL DEFAULT 0");
+    EnsureColumn(db, "DeviceIpAddresses", "SiteId", "INTEGER NOT NULL DEFAULT 0");
     EnsureColumn(db, "DeviceIpAddresses", "VncPort", "INTEGER NULL");
     EnsureColumn(db, "DeviceIpAddresses", "Thumbnail", "BLOB NULL");
     EnsureColumn(db, "DeviceIpAddresses", "ThumbnailAt", "TEXT NULL");
@@ -53,9 +59,43 @@ using (var scope = app.Services.CreateScope())
         "Key TEXT NOT NULL, Value TEXT NOT NULL);");
     db.Database.ExecuteSqlRaw(
         "CREATE UNIQUE INDEX IF NOT EXISTS IX_AppSettings_Key ON AppSettings(Key);");
-    // Enforces "one IP on one active device" at the database level.
+    // Enforces "one IP on one active device" per site at the database level.
     db.Database.ExecuteSqlRaw(
-        "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeviceIpAddresses_Ip_Active ON DeviceIpAddresses(IpAddress) WHERE OwnerDeleted = 0;");
+        "DROP INDEX IF EXISTS IX_DeviceIpAddresses_Ip_Active;");
+    db.Database.ExecuteSqlRaw(
+        "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeviceIpAddresses_Ip_Site_Active ON DeviceIpAddresses(IpAddress, SiteId) WHERE OwnerDeleted = 0;");
+    db.Database.ExecuteSqlRaw(
+        "DROP INDEX IF EXISTS IX_Subnets_Network;");
+    db.Database.ExecuteSqlRaw(
+        "CREATE UNIQUE INDEX IF NOT EXISTS IX_Subnets_Network_Site ON Subnets(Network, SiteId);");
+
+    // Multi-site: Sites table + one local site row; backfill SiteId of existing rows.
+    db.Database.ExecuteSqlRaw(
+        "CREATE TABLE IF NOT EXISTS Sites (" +
+        "Id INTEGER NOT NULL CONSTRAINT PK_Sites PRIMARY KEY AUTOINCREMENT, " +
+        "Name TEXT NOT NULL, BaseUrl TEXT NOT NULL, Secret TEXT NOT NULL, " +
+        "IsLocal INTEGER NOT NULL, Status TEXT NOT NULL, CreatedAt TEXT NOT NULL);");
+    db.Database.ExecuteSqlRaw(
+        "CREATE UNIQUE INDEX IF NOT EXISTS IX_Sites_BaseUrl ON Sites(BaseUrl);");
+    var localSite = db.Sites.FirstOrDefault(s => s.IsLocal);
+    if (localSite == null)
+    {
+        localSite = new Site
+        {
+            Name = string.IsNullOrWhiteSpace(settings.SiteName) ? Environment.MachineName : settings.SiteName,
+            BaseUrl = PeerSyncService.NormalizeUrl(string.IsNullOrWhiteSpace(settings.SiteUrl)
+                ? (builder.Configuration["ASPNETCORE_URLS"] ?? "http://localhost:8080").Split(';')[0]
+                : settings.SiteUrl),
+            Secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)),
+            IsLocal = true,
+            Status = Site.StatusConfirmed,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Sites.Add(localSite);
+        db.SaveChanges();
+    }
+    db.Database.ExecuteSqlRaw($"UPDATE Subnets SET SiteId = {localSite.Id} WHERE SiteId = 0;");
+    db.Database.ExecuteSqlRaw($"UPDATE DeviceIpAddresses SET SiteId = {localSite.Id} WHERE SiteId = 0;");
 }
 
 app.UseStaticFiles();
@@ -67,6 +107,7 @@ app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 // manifest — required for single-file publishes, where UseStaticFiles alone finds no files.
 app.MapStaticAssets();
 app.MapAdminEndpoints();
+app.MapPeerEndpoints();
 
 // VNC thumbnail image for a device IP.
 app.MapGet("/thumbnail/{ipId:int}", async (int ipId, HttpContext ctx) =>

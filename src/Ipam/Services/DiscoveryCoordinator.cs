@@ -137,7 +137,13 @@ public class DiscoveryCoordinator
 
     /// <summary>
     /// Upserts devices (by MAC, never auto-named) and their discovered IPs from an
-    /// ip->mac map; auto-removes discovered IPs that vanished. Returns all IP rows.
+    /// ip->mac map, then reconciles:
+    ///  - an IP now seen on a different MAC is removed from the old device (even if that
+    ///    device is offline — the IP is in use by someone else);
+    ///  - a discovered IP that stopped answering is removed only if the device is still
+    ///    reachable via another IP (any subnet) — otherwise the device may just be offline;
+    ///  - an offline device left with no IPs at all is moved to the recycle bin.
+    /// Returns all active IP rows.
     /// </summary>
     public async Task<List<DeviceIpAddress>> ApplyDiscoveredAsync(
         IpamDbContext db,
@@ -151,7 +157,6 @@ public class DiscoveryCoordinator
         var byMac = devices.GroupBy(d => d.Mac).ToDictionary(g => g.Key, g => g.First());
 
         // create devices for newly seen MACs (never auto-named)
-        var newDevices = new List<Device>();
         foreach (var mac in discovered.Values.Distinct())
         {
             if (!byMac.ContainsKey(mac))
@@ -159,12 +164,30 @@ public class DiscoveryCoordinator
                 var dev = new Device { Mac = mac, CreatedAt = now };
                 db.Devices.Add(dev);
                 byMac[mac] = dev;
-                newDevices.Add(dev);
             }
         }
         await db.SaveChangesAsync(ct);
 
         var ipRows = await db.DeviceIpAddresses.ToListAsync(ct);
+        var localSiteId = await db.Sites.Where(s => s.IsLocal).Select(s => s.Id).FirstAsync(ct);
+        var removedFromDevice = new Dictionary<int, int>(); // deviceId -> IPs removed this scan
+
+        // 1) IP conflicts: the IP now belongs to another device's MAC -> take it from the old device.
+        foreach (var (ip, mac) in discovered)
+        {
+            var dev = byMac[mac];
+            var existing = ipRows.FirstOrDefault(r => r.IpAddress == ip && !r.OwnerDeleted);
+            if (existing != null && existing.DeviceId != dev.Id)
+            {
+                db.DeviceIpAddresses.Remove(existing);
+                ipRows.Remove(existing);
+                removedFromDevice[existing.DeviceId] = removedFromDevice.GetValueOrDefault(existing.DeviceId) + 1;
+            }
+        }
+        // save removals first so the per-site unique index doesn't block the re-add below
+        await db.SaveChangesAsync(ct);
+
+        // 2) add newly discovered IPs to their device (by MAC) and refresh last-seen.
         foreach (var (ip, mac) in discovered)
         {
             var dev = byMac[mac];
@@ -172,13 +195,15 @@ public class DiscoveryCoordinator
             var row = ipRows.FirstOrDefault(r => r.DeviceId == dev.Id && r.IpAddress == ip);
             if (row == null)
             {
+                var subnet = subnets.FirstOrDefault(s => IpNet.Contains(s.Network, ip));
                 row = new DeviceIpAddress
                 {
                     DeviceId = dev.Id,
                     IpAddress = ip,
                     Source = IpSource.Discovered,
                     AddedAt = now,
-                    SubnetId = subnets.FirstOrDefault(s => IpNet.Contains(s.Network, ip))?.Id,
+                    SubnetId = subnet?.Id,
+                    SiteId = subnet?.SiteId ?? localSiteId,
                     OwnerDeleted = false
                 };
                 db.DeviceIpAddresses.Add(row);
@@ -188,18 +213,38 @@ public class DiscoveryCoordinator
                 row.LastSeenAt = now;
         }
 
-        // auto-remove discovered IPs that vanished (manual IPs are kept)
+        // 3) stale discovered IPs: remove only when the device is reachable via another IP
+        //    (the device may otherwise just be offline). Manual IPs are always kept.
         foreach (var row in ipRows.Where(r => r.Source == IpSource.Discovered && !r.OwnerDeleted).ToList())
         {
             if (!discovered.ContainsKey(row.IpAddress) && !online.Contains(row.IpAddress))
             {
-                db.DeviceIpAddresses.Remove(row);
-                ipRows.Remove(row);
+                var onlineElsewhere = ipRows.Any(r2 => r2.DeviceId == row.DeviceId && !r2.OwnerDeleted
+                                                        && r2.Id != row.Id && online.Contains(r2.IpAddress));
+                if (onlineElsewhere)
+                {
+                    db.DeviceIpAddresses.Remove(row);
+                    ipRows.Remove(row);
+                    removedFromDevice[row.DeviceId] = removedFromDevice.GetValueOrDefault(row.DeviceId) + 1;
+                }
+            }
+        }
+
+        // 4) auto-recycle: an offline device that lost its last IP(s) this scan goes to the recycle bin.
+        foreach (var dev in devices.Where(d => !d.IsDeleted))
+        {
+            var activeRows = ipRows.Count(r => r.DeviceId == dev.Id && !r.OwnerDeleted);
+            if (activeRows == 0 && removedFromDevice.ContainsKey(dev.Id))
+            {
+                dev.IsDeleted = true;
+                dev.DeletedAt = now;
+                foreach (var row in ipRows.Where(r => r.DeviceId == dev.Id))
+                    row.OwnerDeleted = true;
             }
         }
 
         await db.SaveChangesAsync(ct);
-        return ipRows;
+        return ipRows.Where(r => !r.OwnerDeleted).ToList();
     }
 
     private async Task CaptureThumbnailsAsync(DateTime now, HashSet<string> online, CancellationToken ct)

@@ -1,4 +1,4 @@
-@page "/device/{Id:int}"
+@page "/device/{Mac}"
 @inject DeviceService Devices
 @inject NavigationManager Nav
 @implements IDisposable
@@ -20,16 +20,15 @@ else
 
     @if (device.IsDeleted)
     {
-        <div class="alert">This device is in the recycle bin (removed @Fmt(device.DeletedAt)).</div>
-        <p>
-            <button class="btn primary" @onclick="Restore">Restore</button>
-            <button class="btn danger" @onclick="Purge">Purge permanently</button>
-            <a class="btn" href="/recyclebin">Back to recycle bin</a>
-        </p>
+        <div class="alert">This device is in the recycle bin (removed @Fmt(device.DeletedAt)). <a href="/recyclebin">Open recycle bin</a></div>
     }
 
     <table class="kv">
         <tr><td>MAC</td><td><code>@device.Mac</code></td></tr>
+        @if (device.SiteName != null)
+        {
+            <tr><td>Managed at site</td><td><span class="badge">@device.SiteName</span> (edits are forwarded there)</td></tr>
+        }
         <tr><td>Vendor</td><td>@(device.Vendor ?? "unknown")</td></tr>
         <tr><td>Status</td><td>@(device.Online ? "online" : "offline")</td></tr>
         <tr><td>First seen</td><td>@device.CreatedAt.ToLocalTime().ToString("g")</td></tr>
@@ -75,7 +74,7 @@ else
                         <td>
                             @if (ip.HasThumbnail)
                             {
-                                <img src="/thumbnail/@ip.Id" style="height:54px; border-radius:4px; border:1px solid var(--border);" alt="screen" />
+                                <img src="@(ip.SiteBaseUrl)/thumbnail/@ip.Id" style="height:54px; border-radius:4px; border:1px solid var(--border);" alt="screen" />
                             }
                             else if (ip.VncPort != null)
                             {
@@ -90,14 +89,17 @@ else
                         <td>
                             @if (ip.HttpUrl != null)
                             {
-                                <a class="btn small" href="/web/@ip.Id" title="Open web interface (@ip.HttpUrl)">Web</a>
+                                <a class="btn small" href="@(ip.SiteBaseUrl)/web/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="Open web interface (@ip.HttpUrl)">Web</a>
                             }
                             @if (ip.VncPort != null)
                             {
-                                <a class="btn small" href="/console/@ip.Id" title="Open VNC console (port @ip.VncPort)">Console</a>
-                                <button class="btn small" @onclick="() => RefreshThumb(ip.Id)" title="Capture a fresh VNC thumbnail now">Refresh</button>
+                                <a class="btn small" href="@(ip.SiteBaseUrl)/console/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="Open VNC console (port @ip.VncPort)">Console</a>
+                                @if (ip.SiteBaseUrl == "")
+                                {
+                                    <button class="btn small" @onclick="() => RefreshThumb(ip.Id)" title="Capture a fresh VNC thumbnail now">Refresh</button>
+                                }
                             }
-                            <button class="btn small danger" @onclick="() => RemoveIp(ip.Id)">Remove</button>
+                            <button class="btn small danger" @onclick="() => RemoveIp(ip)">Remove</button>
                         </td>
                     </tr>
                 }
@@ -120,7 +122,7 @@ else
 }
 
 @code {
-    [Parameter] public int Id { get; set; }
+    [Parameter] public string Mac { get; set; } = "";
 
     private DeviceDto? device;
     private string name = "";
@@ -141,7 +143,7 @@ else
 
     private async Task Load()
     {
-        device = await Devices.GetDeviceAsync(Id);
+        device = await Devices.GetDeviceByMacAsync(Mac);
         if (device != null)
         {
             name = device.Name ?? "";
@@ -151,7 +153,7 @@ else
 
     private async Task SaveVncPassword()
     {
-        try { error = null; await Devices.SetVncPasswordAsync(Id, vncPassword); await Load(); }
+        try { error = null; await Devices.SetVncPasswordByMacAsync(Mac, vncPassword); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
@@ -169,7 +171,7 @@ else
 
     private async Task SaveName()
     {
-        try { error = null; await Devices.RenameAsync(Id, name); await Load(); }
+        try { error = null; await Devices.RenameByMacAsync(Mac, name); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
@@ -181,37 +183,25 @@ else
 
     private async Task AddIp()
     {
-        try { error = null; await Devices.AddIpAsync(Id, newIp); newIp = ""; await Load(); }
+        try { error = null; await Devices.AddIpByMacAsync(Mac, newIp); newIp = ""; await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
-    private async Task RemoveIp(int ipId)
+    private async Task RemoveIp(IpDto ip)
     {
-        try { error = null; await Devices.RemoveIpAsync(Id, ipId); await Load(); }
+        try { error = null; await Devices.RemoveIpByMacAsync(Mac, ip.IpAddress); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
     private async Task ToggleHide()
     {
-        try { error = null; await Devices.SetHiddenAsync(Id, !device!.IsHidden); await Load(); }
+        try { error = null; await Devices.SetHiddenByMacAsync(Mac, !device!.IsHidden); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
     private async Task Delete()
     {
-        try { error = null; await Devices.DeleteAsync(Id); await Load(); }
-        catch (Exception ex) { error = ex.Message; }
-    }
-
-    private async Task Restore()
-    {
-        try { error = null; await Devices.RestoreAsync(Id); await Load(); }
-        catch (Exception ex) { error = ex.Message; }
-    }
-
-    private async Task Purge()
-    {
-        try { error = null; await Devices.PurgeAsync(Id); Nav.NavigateTo("/recyclebin"); }
+        try { error = null; await Devices.DeleteByMacAsync(Mac); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 

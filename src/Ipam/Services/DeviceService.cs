@@ -15,13 +15,15 @@ public class DeviceService
     private readonly IpamSettings _settings;
     private readonly OuiLookupService _oui;
     private readonly VncScreenshotService _vnc;
+    private readonly PeerSyncService _peer;
 
-    public DeviceService(IpamDbContext db, IpamSettings settings, OuiLookupService oui, VncScreenshotService vnc)
+    public DeviceService(IpamDbContext db, IpamSettings settings, OuiLookupService oui, VncScreenshotService vnc, PeerSyncService peer)
     {
         _db = db;
         _settings = settings;
         _oui = oui;
         _vnc = vnc;
+        _peer = peer;
     }
 
     private bool IsOnline(DateTime? lastSeen) =>
@@ -182,7 +184,7 @@ public class DeviceService
                 .ToList();
             var devDtos = dtos.Where(d => devIds.Contains(d.Id)).ToList();
             var unclaimedCount = unclaimed.Count(ip => IpNet.Contains(s.Network, ip));
-            stats.Add(new SubnetStatDto(s.Id, s.Name, s.Network, devDtos.Count, devDtos.Count(d => d.Online), devDtos.Count(IsUnnamed), unclaimedCount));
+            stats.Add(new SubnetStatDto(s.Id, s.Name, s.Network, devDtos.Count, devDtos.Count(d => d.Online), devDtos.Count(IsUnnamed), unclaimedCount, IpNet.SubnetKey(s.Network), new List<string> { "local" }));
         }
 
         var list = dtos.Where(d => !d.IsHidden).OrderBy(d => d.Name ?? d.Mac).ToList();
@@ -213,8 +215,8 @@ public class DeviceService
             .OrderBy(IpNet.ToUint)
             .ToList();
 
-        var stat = new SubnetStatDto(subnet.Id, subnet.Name, subnet.Network, dtos.Count, online.Count, unnamed.Count, unclaimed.Count);
-        return new SubnetModel(stat, unnamed, unclaimed, hiddenUnclaimed, online, offline, hidden);
+        var stat = new SubnetStatDto(subnet.Id, subnet.Name, subnet.Network, dtos.Count, online.Count, unnamed.Count, unclaimed.Count, IpNet.SubnetKey(subnet.Network), new List<string> { "local" });
+        return new SubnetModel(stat, unnamed, unclaimed, hiddenUnclaimed, online, offline, hidden, subnet.Id);
     }
 
     public async Task<DeviceDto?> GetDeviceAsync(int id)
@@ -236,6 +238,10 @@ public class DeviceService
 
     public async Task<List<Subnet>> GetSubnetsAsync() =>
         (await _db.Subnets.AsNoTracking().ToListAsync()).OrderBy(s => IpNet.ToUint(s.Network)).ToList();
+
+    /// <summary>The local site's row id (subnets and IPs are tagged with it).</summary>
+    public async Task<int> GetLocalSiteIdAsync() =>
+        (await _db.Sites.AsNoTracking().FirstAsync(s => s.IsLocal)).Id;
 
     /// <summary>Creates a device manually (MAC is the identity and must be unique, also vs. recycle bin).</summary>
     public async Task<DeviceDto> CreateDeviceAsync(string mac, string? name, string? ip)
@@ -266,6 +272,7 @@ public class DeviceService
             ?? throw new InvalidOperationException("Device not found.");
         device.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         await _db.SaveChangesAsync();
+        await _peer.FanOutDeviceUpdateAsync(device.Mac, device.Name, null, null);
     }
 
     public async Task<IpDto> AddIpAsync(int deviceId, string ip, int? subnetId = null)
@@ -279,10 +286,11 @@ public class DeviceService
         if (device.IpAddresses.Any(i => i.IpAddress == ip))
             throw new InvalidOperationException($"This device already has IP {ip}.");
 
+        var localSiteId = await GetLocalSiteIdAsync();
         var conflict = await _db.DeviceIpAddresses.Include(i => i.Device)
-            .FirstOrDefaultAsync(i => i.IpAddress == ip && !i.OwnerDeleted && i.DeviceId != deviceId);
+            .FirstOrDefaultAsync(i => i.IpAddress == ip && i.SiteId == localSiteId && !i.OwnerDeleted && i.DeviceId != deviceId);
         if (conflict != null)
-            throw new IpConflictException($"IP {ip} is already assigned to {Describe(conflict.Device)}.");
+            throw new IpConflictException($"IP {ip} is already assigned to {Describe(conflict.Device)} on this site.");
 
         if (subnetId == null)
             subnetId = (await _db.Subnets.AsNoTracking().ToListAsync())
@@ -293,12 +301,16 @@ public class DeviceService
             DeviceId = device.Id,
             IpAddress = ip,
             SubnetId = subnetId,
+            SiteId = subnetId != null
+                ? (await _db.Subnets.AsNoTracking().FirstAsync(s => s.Id == subnetId)).SiteId
+                : await GetLocalSiteIdAsync(),
             Source = IpSource.Manual,
             AddedAt = DateTime.UtcNow
         };
         _db.DeviceIpAddresses.Add(row);
         await _db.SaveChangesAsync();
         await _db.Entry(row).Reference(i => i.Subnet).LoadAsync();
+        await _peer.FanOutIpAddAsync(device.Mac, ip);
         return MapIp(row, await GetPortListsAsync());
     }
 
@@ -308,6 +320,7 @@ public class DeviceService
             ?? throw new InvalidOperationException("IP address not found on this device.");
         _db.DeviceIpAddresses.Remove(row);
         await _db.SaveChangesAsync();
+        await _peer.FanOutIpRemoveAsync(row.IpAddress);
     }
 
     public async Task SetHiddenAsync(int deviceId, bool hidden)
@@ -316,6 +329,7 @@ public class DeviceService
             ?? throw new InvalidOperationException("Device not found.");
         device.IsHidden = hidden;
         await _db.SaveChangesAsync();
+        await _peer.FanOutDeviceUpdateAsync(device.Mac, null, hidden, null);
     }
 
     /// <summary>Moves a device to the recycle bin. Only allowed while the device is offline.</summary>
@@ -330,16 +344,18 @@ public class DeviceService
         foreach (var ip in device.IpAddresses)
             ip.OwnerDeleted = true;
         await _db.SaveChangesAsync();
+        await _peer.FanOutDeleteAsync(device.Mac);
     }
 
     public async Task RestoreAsync(int deviceId)
     {
         var device = await _db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Id == deviceId && d.IsDeleted)
             ?? throw new InvalidOperationException("Device not found in recycle bin.");
+        var localSiteId = await GetLocalSiteIdAsync();
         foreach (var ip in device.IpAddresses)
         {
             var conflict = await _db.DeviceIpAddresses.Include(i => i.Device)
-                .FirstOrDefaultAsync(i => i.IpAddress == ip.IpAddress && !i.OwnerDeleted && i.DeviceId != device.Id);
+                .FirstOrDefaultAsync(i => i.IpAddress == ip.IpAddress && i.SiteId == localSiteId && !i.OwnerDeleted && i.DeviceId != device.Id);
             if (conflict != null)
                 throw new IpConflictException(
                     $"IP {ip.IpAddress} is now assigned to {Describe(conflict.Device)}. Remove it there before restoring this device.");
@@ -370,10 +386,11 @@ public class DeviceService
         var (net, _, _) = IpNet.ParseCidr(network); // throws on invalid CIDR
         network = $"{IpNet.ToString(net)}/{network.Split('/')[1]}";
 
-        if (await _db.Subnets.AnyAsync(s => s.Network == network))
-            throw new InvalidOperationException($"Subnet {network} already exists.");
+        var localSiteId = await GetLocalSiteIdAsync();
+        if (await _db.Subnets.AnyAsync(s => s.Network == network && s.SiteId == localSiteId))
+            throw new InvalidOperationException($"Subnet {network} already exists on this site.");
 
-        var subnet = new Subnet { Name = name, Network = network, CreatedAt = DateTime.UtcNow };
+        var subnet = new Subnet { Name = name, Network = network, SiteId = localSiteId, CreatedAt = DateTime.UtcNow };
         _db.Subnets.Add(subnet);
         await _db.SaveChangesAsync();
         return subnet;
@@ -403,6 +420,7 @@ public class DeviceService
             ?? throw new InvalidOperationException("Device not found.");
         device.VncPassword = string.IsNullOrEmpty(password) ? null : password;
         await _db.SaveChangesAsync();
+        await _peer.FanOutDeviceUpdateAsync(device.Mac, null, null, device.VncPassword);
     }
 
     /// <summary>Info needed by the noVNC console page (device-specific password wins over the configured default).</summary>
@@ -431,12 +449,244 @@ public class DeviceService
     /// <summary>Removes a subnet. Device IPs are kept (they just lose their subnet association).</summary>
     public async Task RemoveSubnetAsync(int subnetId)
     {
-        var subnet = await _db.Subnets.FirstOrDefaultAsync(s => s.Id == subnetId)
-            ?? throw new InvalidOperationException("Subnet not found.");
+        var localSiteId = await GetLocalSiteIdAsync();
+        var subnet = await _db.Subnets.FirstOrDefaultAsync(s => s.Id == subnetId && s.SiteId == localSiteId)
+            ?? throw new InvalidOperationException("Subnet not found (subnets of other sites are managed there).");
         await _db.DeviceIpAddresses
             .Where(i => i.SubnetId == subnetId)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.SubnetId, (int?)null));
         _db.Subnets.Remove(subnet);
         await _db.SaveChangesAsync();
+    }
+
+    // ================= multi-site: MAC-based edits (local apply + fan-out to peers) ==========
+
+    public async Task RenameByMacAsync(string mac, string? name)
+    {
+        var dev = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
+        if (dev != null)
+        {
+            dev.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+            await _db.SaveChangesAsync();
+        }
+        await _peer.FanOutDeviceUpdateAsync(mac, name, null, null);
+    }
+
+    public async Task SetHiddenByMacAsync(string mac, bool hidden)
+    {
+        var dev = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
+        if (dev != null)
+        {
+            dev.IsHidden = hidden;
+            await _db.SaveChangesAsync();
+        }
+        await _peer.FanOutDeviceUpdateAsync(mac, null, hidden, null);
+    }
+
+    public async Task SetVncPasswordByMacAsync(string mac, string? password)
+    {
+        var dev = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
+        if (dev != null)
+        {
+            dev.VncPassword = string.IsNullOrWhiteSpace(password) ? null : password;
+            await _db.SaveChangesAsync();
+        }
+        await _peer.FanOutDeviceUpdateAsync(mac, null, null, password);
+    }
+
+    public async Task DeleteByMacAsync(string mac)
+    {
+        var dev = await _db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
+        if (dev != null)
+        {
+            if (dev.IpAddresses.Any(i => IsOnline(i.LastSeenAt)))
+                throw new InvalidOperationException("Device is currently online. Only offline devices can be removed.");
+            dev.IsDeleted = true;
+            dev.DeletedAt = DateTime.UtcNow;
+            foreach (var ip in dev.IpAddresses) ip.OwnerDeleted = true;
+            await _db.SaveChangesAsync();
+        }
+        await _peer.FanOutDeleteAsync(mac);
+    }
+
+    public async Task AddIpByMacAsync(string mac, string ip)
+    {
+        var dev = await _db.Devices.FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted)
+            ?? throw new InvalidOperationException("Device not found on this site (it may live on a peer site).");
+        await AddIpAsync(dev.Id, ip);
+        await _peer.FanOutIpAddAsync(mac, ip.Trim());
+    }
+
+    public async Task RemoveIpByMacAsync(string mac, string ip)
+    {
+        var dev = await _db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Mac == mac && !d.IsDeleted);
+        if (dev != null)
+        {
+            var row = dev.IpAddresses.FirstOrDefault(i => i.IpAddress == ip);
+            if (row != null)
+            {
+                _db.DeviceIpAddresses.Remove(row);
+                await _db.SaveChangesAsync();
+            }
+        }
+        await _peer.FanOutIpRemoveAsync(ip);
+    }
+
+    /// <summary>Local device by MAC, or a merged view of the peer site's device.</summary>
+    public async Task<DeviceDto?> GetDeviceByMacAsync(string mac)
+    {
+        var local = await _db.Devices.AsNoTracking().Include(d => d.IpAddresses).ThenInclude(i => i.Subnet)
+            .FirstOrDefaultAsync(d => d.Mac == mac);
+        if (local != null)
+            return Map(local, await GetPortListsAsync());
+        foreach (var (site, snap) in await _peer.FetchAllAsync())
+        {
+            var rd = snap?.Devices.FirstOrDefault(d => d.Mac == mac);
+            if (rd != null && snap != null)
+                return MapRemote(rd, snap, await GetPortListsAsync());
+        }
+        return null;
+    }
+
+    private DeviceDto MapRemote(RemoteDeviceDto rd, PeerSnapshot snap, PortLists ports) =>
+        new(0, rd.Mac, _oui.VendorForMac(rd.Mac), rd.Name, null, rd.IsHidden, false,
+            DateTime.UtcNow, null, rd.LastSeenAt, rd.Ips.Any(i => i.Online),
+            rd.Ips.Select(i =>
+            {
+                var open = string.IsNullOrEmpty(i.OpenPorts) ? Array.Empty<int>()
+                    : i.OpenPorts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(int.Parse).ToArray();
+                var httpPort = open.FirstOrDefault(p => ports.Http.Contains(p));
+                return new IpDto(i.Id, i.IpAddress, null, i.Network, Enum.Parse<IpSource>(i.Source),
+                    DateTime.UtcNow, i.LastSeenAt, i.Online, i.VncPort,
+                    httpPort == 0 ? null : $"{(httpPort is 443 or 8443 ? "https" : "http")}://{i.IpAddress}:{httpPort}",
+                    i.OpenPorts, false, snap.SiteUrl);
+            }).ToList(),
+            snap.SiteName);
+
+    /// <summary>All subnets of all sites merged by network (for the nav menu). No counts.</summary>
+    public async Task<List<SubnetStatDto>> GetMergedSubnetListAsync()
+    {
+        var localSiteId = await GetLocalSiteIdAsync();
+        var local = await _db.Subnets.AsNoTracking().Where(s => s.SiteId == localSiteId).ToListAsync();
+        var peers = await _peer.FetchAllAsync();
+        var byNetwork = new Dictionary<string, (List<string> Sites, int LocalId, string Name)>();
+        foreach (var s in local)
+            byNetwork[s.Network] = (new List<string> { "This site" }, s.Id, s.Name);
+        foreach (var (site, snap) in peers)
+        {
+            if (snap == null) continue;
+            foreach (var rs in snap.Subnets)
+            {
+                if (byNetwork.TryGetValue(rs.Network, out var e)) e.Sites.Add(snap.SiteName);
+                else byNetwork[rs.Network] = (new List<string> { snap.SiteName }, 0, rs.Name);
+            }
+        }
+        return byNetwork
+            .OrderBy(kv => IpNet.ParseCidr(kv.Key).Network)
+            .Select(kv => new SubnetStatDto(kv.Value.LocalId, kv.Value.Name, kv.Key, 0, 0, 0, 0, IpNet.SubnetKey(kv.Key), kv.Value.Sites))
+            .ToList();
+    }
+
+    /// <summary>Dashboard with devices and subnet cards merged across all connected sites.</summary>
+    public async Task<DashboardModel> GetMergedDashboardAsync()
+    {
+        var local = await GetDashboardAsync();
+        var peers = await _peer.FetchAllAsync();
+        var ports = await GetPortListsAsync();
+
+        // merge devices by MAC (local row wins; remote-only devices are added with their site)
+        var devices = new List<DeviceDto>(local.Devices);
+        var macs = devices.Select(d => d.Mac).ToHashSet();
+        var siteOf = new Dictionary<string, string>(); // network -> site names handled below
+        foreach (var (site, snap) in peers)
+        {
+            if (snap == null) continue;
+            foreach (var rd in snap.Devices)
+            {
+                if (!macs.Add(rd.Mac)) continue;
+                devices.Add(MapRemote(rd, snap, ports));
+            }
+        }
+
+        // merged subnet cards: one card per unique network, labeled with all sites that have it
+        var byNetwork = new Dictionary<string, (List<string> Sites, int LocalId, string Name)>();
+        foreach (var s in local.SubnetStats)
+            byNetwork[s.Network] = (new List<string> { "This site" }, s.Id, s.Name);
+        foreach (var (site, snap) in peers)
+        {
+            if (snap == null) continue;
+            foreach (var rs in snap.Subnets)
+            {
+                if (byNetwork.TryGetValue(rs.Network, out var e))
+                    e.Sites.Add(snap.SiteName);
+                else
+                    byNetwork[rs.Network] = (new List<string> { snap.SiteName }, 0, rs.Name);
+            }
+        }
+        var stats = new List<SubnetStatDto>();
+        foreach (var (network, (sites, localId, name)) in byNetwork.OrderBy(kv => IpNet.ParseCidr(kv.Key).Network))
+        {
+            var devs = devices.Where(d => d.IpAddresses.Any(i => i.SubnetNetwork == network || IpNet.Contains(network, i.IpAddress))).ToList();
+            var unclaimed = local.UnclaimedIps.Count(ip => IpNet.Contains(network, ip));
+            stats.Add(new SubnetStatDto(localId, name, network, devs.Count, devs.Count(d => d.Online),
+                devs.Count(IsUnnamed), unclaimed, IpNet.SubnetKey(network), sites));
+        }
+
+        return new DashboardModel(local.UnnamedDevices, local.UnclaimedIps, stats, devices.OrderBy(d => d.Name ?? d.Mac).ToList());
+    }
+
+    /// <summary>Subnet page merged across all sites that have this network (overlapping subnets combine).</summary>
+    public async Task<SubnetModel?> GetMergedSubnetAsync(string network)
+    {
+        (uint net, _, _) = IpNet.ParseCidr(network);
+        network = $"{IpNet.ToString(net)}/{network.Split('/')[1]}";
+
+        var localSiteId = await GetLocalSiteIdAsync();
+        var localSubnet = await _db.Subnets.AsNoTracking().FirstOrDefaultAsync(s => s.Network == network && s.SiteId == localSiteId);
+        var peers = await _peer.FetchAllAsync();
+        var ports = await GetPortListsAsync();
+
+        var sites = new List<string> { "This site" };
+        var name = localSubnet?.Name ?? network;
+        var remoteSubnets = new List<(string SiteName, RemoteSubnetDto Sub)>();
+        foreach (var (site, snap) in peers)
+        {
+            if (snap == null) continue;
+            foreach (var rs in snap.Subnets.Where(s => s.Network == network))
+            {
+                sites.Add(snap.SiteName);
+                remoteSubnets.Add((snap.SiteName, rs));
+            }
+        }
+
+        // merged devices: local devices with an IP in this network + remote devices with an IP in it
+        var localDevices = (await LoadDevices(includeDeleted: false))
+            .Where(d => d.IpAddresses.Any(i => i.SubnetId == localSubnet?.Id || (localSubnet == null && IpNet.Contains(network, i.IpAddress))))
+            .ToList();
+        var dtos = localDevices.Select(d => Map(d, ports)).ToList();
+        var macs = dtos.Select(d => d.Mac).ToHashSet();
+        foreach (var (site, snap) in peers)
+        {
+            if (snap == null) continue;
+            foreach (var rd in snap.Devices.Where(d => d.Ips.Any(i => i.Network == network)))
+            {
+                if (!macs.Add(rd.Mac)) continue;
+                dtos.Add(MapRemote(rd, snap, ports));
+            }
+        }
+
+        var unnamed = dtos.Where(d => IsUnnamed(d) && !d.IsHidden).OrderByDescending(d => d.LastSeenAt).ToList();
+        var online = dtos.Where(d => !IsUnnamed(d) && !d.IsHidden && d.Online).OrderBy(d => d.Name).ToList();
+        var offline = dtos.Where(d => !IsUnnamed(d) && !d.IsHidden && !d.Online).OrderBy(d => d.Name).ToList();
+        var hidden = dtos.Where(d => d.IsHidden).OrderBy(d => d.Name ?? d.Mac).ToList();
+
+        var allDevices = await LoadDevices(includeDeleted: false);
+        var ownedIps = new HashSet<string>(allDevices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
+        var subnets = localSubnet != null ? new List<Subnet> { localSubnet } : new List<Subnet>();
+        var unclaimed = await GetUnclaimedAsync(subnets, localSubnet?.Id, ownedIps);
+        var hiddenUnclaimed = (await GetHiddenUnclaimedAsync()).Where(ip => IpNet.Contains(network, ip)).OrderBy(IpNet.ToUint).ToList();
+
+        var stat = new SubnetStatDto(localSubnet?.Id ?? 0, name, network, dtos.Count, online.Count, unnamed.Count, unclaimed.Count, IpNet.SubnetKey(network), sites);
+        return new SubnetModel(stat, unnamed, unclaimed, hiddenUnclaimed, online, offline, hidden, localSubnet?.Id);
     }
 }

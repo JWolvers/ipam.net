@@ -1,4 +1,4 @@
-@page "/subnet/{Id:int}"
+@page "/subnet/n/{Key}"
 @inject DeviceService Devices
 @inject DiscoveryCoordinator Discovery
 @inject IpamSettings Settings
@@ -14,14 +14,29 @@ else
 {
     <h1>@model.Subnet.Name <code>@model.Subnet.Network</code></h1>
     <p class="muted">
-        Last scan: @Fmt(Discovery.Info.LastScanAt) (@Discovery.Info.LastScanMs ms, @Discovery.Info.LastOnline online)
-        · auto-scan every @Settings.PollIntervalSeconds s
+        Sites with this subnet:
+        @foreach (var s in model.Subnet.Sites)
+        {
+            <span class="badge">@s</span>
+        }
+        @if (model.LocalSubnetId != null)
+        {
+            <span> · Last scan: @Fmt(Discovery.Info.LastScanAt) (@Discovery.Info.LastScanMs ms, @Discovery.Info.LastOnline online)</span>
+            <span> · auto-scan every @Settings.PollIntervalSeconds s</span>
+        }
         @if (!string.IsNullOrEmpty(Discovery.Info.LastError))
         {
             <span class="badge offline">scan error: @Discovery.Info.LastError</span>
         }
     </p>
-    <p><button class="btn primary" @onclick="ScanNow" disabled="@scanning">@(scanning ? "Scanning…" : "Scan now")</button></p>
+    @if (model.LocalSubnetId != null)
+    {
+        <p><button class="btn primary" @onclick="ScanNow" disabled="@scanning">@(scanning ? "Scanning…" : "Scan now")</button></p>
+    }
+    else
+    {
+        <p class="muted">This subnet belongs to a peer site — scanning and unclaimed IPs are managed there.</p>
+    }
 
     @if (!string.IsNullOrEmpty(error))
     {
@@ -38,47 +53,50 @@ else
         <DeviceTable Devices="model.Unnamed" ShowRename="true" OnRename="Rename" OnDelete="Delete" OnHide="Hide" />
     }
 
-    <h3>Discovered online IPs in this subnet, not assigned to any device (@model.Unclaimed.Count)</h3>
-    @if (model.Unclaimed.Count == 0)
+    @if (model.LocalSubnetId != null)
     {
-        <p class="muted">None — ping discovery found no unclaimed online IPs here.</p>
-    }
-    else
-    {
-        <table class="table">
-            <thead><tr>
-                <SortTh Column="ip" ActiveColumn="@unclaimedSort.Column" Desc="@unclaimedSort.Descending" OnSort="c => unclaimedSort.Toggle(c)">IP</SortTh>
-                <th>Create new device</th><th>…or assign to existing</th><th></th>
-            </tr></thead>
-            <tbody>
-            @foreach (var ip in unclaimedSort.Apply(model.Unclaimed))
-            {
-                <tr>
-                    <td><code>@ip</code></td>
-                    <td>
-                        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(ip)">
-                            <input type="text" @bind="claimMac[ip]" placeholder="MAC (required)" />
-                            <input type="text" @bind="claimName[ip]" placeholder="Name (optional)" />
-                            <button class="btn small primary" type="submit">Create device</button>
-                        </form>
-                    </td>
-                    <td>
-                        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(ip)">
-                            <select @bind="claimDev[ip]">
-                                <option value="0">— choose device —</option>
-                                @foreach (var d in AllDevices)
-                                {
-                                    <option value="@d.Id">@(string.IsNullOrWhiteSpace(d.Name) ? d.Mac : d.Name)</option>
-                                }
-                            </select>
-                            <button class="btn small" type="submit">Assign IP</button>
-                        </form>
-                    </td>
-                    <td><button class="btn small" @onclick="() => HideIp(ip)">Hide</button></td>
-                </tr>
-            }
-            </tbody>
-        </table>
+        <h3>Discovered online IPs in this subnet, not assigned to any device (@model.Unclaimed.Count)</h3>
+        @if (model.Unclaimed.Count == 0)
+        {
+            <p class="muted">None — ping discovery found no unclaimed online IPs here.</p>
+        }
+        else
+        {
+            <table class="table">
+                <thead><tr>
+                    <SortTh Column="ip" ActiveColumn="@unclaimedSort.Column" Desc="@unclaimedSort.Descending" OnSort="c => unclaimedSort.Toggle(c)">IP</SortTh>
+                    <th>Create new device</th><th>…or assign to existing</th><th></th>
+                </tr></thead>
+                <tbody>
+                @foreach (var ip in unclaimedSort.Apply(model.Unclaimed))
+                {
+                    <tr>
+                        <td><code>@ip</code></td>
+                        <td>
+                            <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(ip)">
+                                <input type="text" @bind="claimMac[ip]" placeholder="MAC (required)" />
+                                <input type="text" @bind="claimName[ip]" placeholder="Name (optional)" />
+                                <button class="btn small primary" type="submit">Create device</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(ip)">
+                                <select @bind="claimDev[ip]">
+                                    <option value="">— choose device —</option>
+                                    @foreach (var d in AllDevices)
+                                    {
+                                        <option value="@d.Mac">@(string.IsNullOrWhiteSpace(d.Name) ? d.Mac : d.Name)</option>
+                                    }
+                                </select>
+                                <button class="btn small" type="submit">Assign IP</button>
+                            </form>
+                        </td>
+                        <td><button class="btn small" @onclick="() => HideIp(ip)">Hide</button></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
     }
 
     <h2>Online devices (@model.Online.Count)</h2>
@@ -134,7 +152,7 @@ else
 }
 
 @code {
-    [Parameter] public int Id { get; set; }
+    [Parameter] public string Key { get; set; } = "";
 
     private SubnetModel? model;
     private string? error;
@@ -142,7 +160,7 @@ else
     private Timer? _timer;
     private Dictionary<string, string> claimMac = new();
     private Dictionary<string, string> claimName = new();
-    private Dictionary<string, int> claimDev = new();
+    private Dictionary<string, string> claimDev = new();
     private readonly TableSort<string> unclaimedSort = new("ip", _ => ip => IpNet.ToUint(ip));
 
     private IEnumerable<DeviceDto> AllDevices => model == null
@@ -161,12 +179,13 @@ else
 
     private async Task Load()
     {
-        model = await Devices.GetSubnetAsync(Id);
+        var network = IpNet.SubnetKeyDecode(Key);
+        model = await Devices.GetMergedSubnetAsync(network);
         if (model != null)
         {
             claimMac = model.Unclaimed.ToDictionary(ip => ip, _ => "");
             claimName = model.Unclaimed.ToDictionary(ip => ip, _ => "");
-            claimDev = model.Unclaimed.ToDictionary(ip => ip, _ => 0);
+            claimDev = model.Unclaimed.ToDictionary(ip => ip, _ => "");
         }
     }
 
@@ -186,9 +205,9 @@ else
         try
         {
             error = null;
-            var devId = claimDev[ip];
-            if (devId == 0) { error = "Choose a device first."; return; }
-            await Devices.AddIpAsync(devId, ip);
+            var mac = claimDev[ip];
+            if (string.IsNullOrEmpty(mac)) { error = "Choose a device first."; return; }
+            await Devices.AddIpByMacAsync(mac, ip);
             await Load();
         }
         catch (Exception ex) { error = ex.Message; }
@@ -208,27 +227,27 @@ else
         }
     }
 
-    private async Task Rename((int Id, string Name) arg)
+    private async Task Rename((string Mac, string Name) arg)
     {
-        try { error = null; await Devices.RenameAsync(arg.Id, arg.Name); await Load(); }
+        try { error = null; await Devices.RenameByMacAsync(arg.Mac, arg.Name); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
-    private async Task Delete(int id)
+    private async Task Delete(string mac)
     {
-        try { error = null; await Devices.DeleteAsync(id); await Load(); }
+        try { error = null; await Devices.DeleteByMacAsync(mac); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
-    private async Task Hide(int id)
+    private async Task Hide(string mac)
     {
-        try { error = null; await Devices.SetHiddenAsync(id, true); await Load(); }
+        try { error = null; await Devices.SetHiddenByMacAsync(mac, true); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
-    private async Task Unhide(int id)
+    private async Task Unhide(string mac)
     {
-        try { error = null; await Devices.SetHiddenAsync(id, false); await Load(); }
+        try { error = null; await Devices.SetHiddenByMacAsync(mac, false); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 

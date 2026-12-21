@@ -67,6 +67,8 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 | 23 | Scan other common ports | `PortScanService` over configurable `scan_ports`; open ports stored per IP and shown as badges | done |
 | 24 | HTTP(S) button opening an iframe preview | `WebPreview.razor` (`/web/{ipId}`) embeds `http(s)://ip:httpPort` in an iframe; Web button on device tables/pages when an `http_ports` port is open | done |
 | 25 | Config settings for scan / VNC / HTTP ports | Config page inputs for `scan_ports`, `vnc_ports`, `http_ports` (comma lists, ranges `5900-5905` allowed) | done |
+| 26 | Auto IP/device updating on scan | `ApplyDiscoveredAsync` reconcile: new IP for a known MAC is added and the old IP removed when the device is reachable via another IP (any subnet); an IP now seen on a different MAC is taken from the old device even if it is offline; an offline device left with zero IPs is auto-moved to the recycle bin; offline devices otherwise keep their IPs; manual devices without IPs are never auto-recycled | done |
+| 27 | Multi-site, peer-to-peer (no master/slave, >2 sites) | `Site` table (one `IsLocal` row + peer rows with shared secret, status pending/confirmed); connect by URL (IPv4/IPv6) + secret, **confirmed on both sides** in the Configuration page; peer API `/api/peer/*` (request/accept/snapshot/edit fan-out) authed by `X-Ipam-Peer-Url`+`X-Ipam-Peer-Key`; each site keeps its own subnets/devices/IPs; UI merges snapshots: dashboard shows all devices (by MAC) + one subnet card per network labeled with all sites; subnet pages merged by network (`/subnet/n/{base64url(cidr)}`); edits fan out to all confirmed peers; IPs unique **per site** (`IX_DeviceIpAddresses_Ip_Site_Active` on `(IpAddress, SiteId)`); devices global by MAC; subnets/site settings are site-local | done |
 
 ## Discovery pipeline (per scan) — unprivileged
 
@@ -76,21 +78,31 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
    IPs in subnets. Works fully when the app shares the host network namespace (`network_mode: host`,
    still unprivileged) or runs on the host; in bridge mode the table is near-empty and discovery
    falls back to ping-only.
-4. `ApplyDiscoveredAsync`: upsert devices by MAC (never auto-named) + discovered IP rows; auto-remove
-   vanished discovered IPs; update `LastSeenAt`. Online IPs with no MAC/device → *unclaimed* list
-   (claim with MAC/name in the UI, or assign to an existing device).
+4. `ApplyDiscoveredAsync`: upsert devices by MAC (never auto-named) + discovered IP rows; update
+   `LastSeenAt`; then reconcile (req. 26): conflict-removal of IPs now on another MAC, stale-IP
+   removal only when the device is online via another IP, auto-recycle of IP-less offline devices.
+   Online IPs with no MAC/device → *unclaimed* list (claim with MAC/name in the UI, or assign to an
+   existing device).
 5. For online device IPs: TCP port scan over `scan_ports` → `OpenPorts`; `VncPort` = first open port in `vnc_ports`.
 6. For online IPs with a VNC port and a stale (>5 min) thumbnail: capture RFB framebuffer → PNG (cap 8 per scan, 4 parallel, 6 s timeout each).
 
-## HTTP API (admin cookie required)
+## HTTP API
 
+Admin cookie required:
 - `POST /admin/api/subnets` `{"name","network"}` / `DELETE /admin/api/subnets/{id}` / `POST /admin/api/scan`
+- `GET /admin/api/sites` / `POST /admin/api/sites` `{"name","url","secret"}` / `POST /admin/api/sites/{id}/confirm` / `DELETE /admin/api/sites/{id}` (multi-site management)
+
+Peer key required (`X-Ipam-Peer-Url` + `X-Ipam-Peer-Key` headers, confirmed peers only):
+- `POST /api/peer/request`, `POST /api/peer/accept` (connection handshake/confirm)
+- `GET /api/peer/snapshot` (site name + subnets + devices/IPs for the merged UI)
+- `POST /api/peer/device/update|delete`, `POST /api/peer/device/ip/add|remove` (edit fan-out)
 - `GET /thumbnail/{ipId}` — PNG thumbnail; `GET /api/vncinfo/{ipId}` — console connection info;
   `POST /api/vnc/refresh/{ipId}` — capture thumbnail now; `GET /ws/vnc?ipId=` — VNC WebSocket bridge.
 
 ## Configuration (env)
 
-`ADMIN_PASSWORD`, `ADMIN_SECRET`, `DATA_PATH`, `POLL_INTERVAL_SECONDS`, `ONLINE_WINDOW_SECONDS`.
+`ADMIN_PASSWORD`, `ADMIN_SECRET`, `DATA_PATH`, `POLL_INTERVAL_SECONDS`, `ONLINE_WINDOW_SECONDS`,
+`SITE_NAME`, `SITE_URL` (this site's identity for multi-site peering; IPv6 URLs like `http://[fd00::10]:8080` work).
 Port lists and the default VNC password are stored in the DB via the Config page.
 
 ## Known limitations

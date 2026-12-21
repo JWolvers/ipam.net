@@ -77,6 +77,51 @@ public static class AdminApi
             }
         });
 
+        app.MapGet("/admin/api/sites", async (HttpContext ctx, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
+            return Results.Ok(await peers.GetSitesAsync());
+        });
+
+        app.MapPost("/admin/api/sites", async (HttpContext ctx, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            var body = await ctx.Request.ReadFromJsonAsync<PeerRequest>();
+            if (body == null) return Results.BadRequest(new { error = "Invalid body." });
+            try
+            {
+                var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
+                var site = await peers.AddPeerAsync(body.Name, body.Url, body.Secret);
+                return Results.Ok(site);
+            }
+            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+
+        app.MapPost("/admin/api/sites/{id:int}/confirm", async (HttpContext ctx, int id, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            try
+            {
+                var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
+                await peers.ConfirmPeerAsync(id);
+                return Results.Ok(new { ok = true });
+            }
+            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+
+        app.MapDelete("/admin/api/sites/{id:int}", async (HttpContext ctx, int id, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            try
+            {
+                var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
+                await peers.RemovePeerAsync(id);
+                return Results.Ok(new { ok = true });
+            }
+            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+
         app.MapPost("/admin/api/scan", async (HttpContext ctx, IpamSettings settings) =>
         {
             if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
