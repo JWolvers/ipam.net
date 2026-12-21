@@ -87,12 +87,16 @@ public class DeviceService
 
     private static bool IsUnnamed(DeviceDto d) => string.IsNullOrWhiteSpace(d.Name);
 
-    /// <summary>All sites a device has entries at — "This site" for local IPs, plus each remote site name. Always at least one pill.</summary>
-    public static List<string> ComputeSiteNames(DeviceDto d)
+    /// <summary>The configured name of this site (used for the local site's pill).</summary>
+    private string LocalSiteName() =>
+        string.IsNullOrWhiteSpace(_settings.SiteName) ? "Local" : _settings.SiteName;
+
+    /// <summary>All sites a device has entries at — the local site name for local IPs, plus each remote site name. Always at least one pill.</summary>
+    public List<string> ComputeSiteNames(DeviceDto d)
     {
         var sites = new List<string>();
         if (d.IpAddresses.Any(i => i.SiteBaseUrl == "") || d.SiteName == null)
-            sites.Add("This site");
+            sites.Add(LocalSiteName());
         foreach (var name in d.IpAddresses.Select(i => i.SiteName).Where(n => n != null).Distinct())
             if (!sites.Contains(name!)) sites.Add(name!);
         if (d.SiteName != null && !sites.Contains(d.SiteName)) sites.Add(d.SiteName);
@@ -184,7 +188,7 @@ public class DeviceService
                 .ToList();
             var devDtos = dtos.Where(d => devIds.Contains(d.Id)).ToList();
             var unclaimedCount = unclaimed.Count(ip => IpNet.Contains(s.Network, ip));
-            stats.Add(new SubnetStatDto(s.Id, s.Name, s.Network, devDtos.Count, devDtos.Count(d => d.Online), devDtos.Count(IsUnnamed), unclaimedCount, IpNet.SubnetKey(s.Network), new List<string> { "local" }));
+            stats.Add(new SubnetStatDto(s.Id, s.Name, s.Network, devDtos.Count, devDtos.Count(d => d.Online), devDtos.Count(IsUnnamed), unclaimedCount, IpNet.SubnetKey(s.Network), new List<string> { LocalSiteName() }));
         }
 
         var list = dtos.Where(d => !d.IsHidden).OrderBy(d => d.Name ?? d.Mac).ToList();
@@ -215,7 +219,7 @@ public class DeviceService
             .OrderBy(IpNet.ToUint)
             .ToList();
 
-        var stat = new SubnetStatDto(subnet.Id, subnet.Name, subnet.Network, dtos.Count, online.Count, unnamed.Count, unclaimed.Count, IpNet.SubnetKey(subnet.Network), new List<string> { "local" });
+        var stat = new SubnetStatDto(subnet.Id, subnet.Name, subnet.Network, dtos.Count, online.Count, unnamed.Count, unclaimed.Count, IpNet.SubnetKey(subnet.Network), new List<string> { LocalSiteName() });
         return new SubnetModel(stat, unnamed, unclaimed, hiddenUnclaimed, online, offline, hidden, subnet.Id);
     }
 
@@ -589,7 +593,7 @@ public class DeviceService
         var peers = await _peer.FetchAllAsync();
         var byNetwork = new Dictionary<string, (List<string> Sites, int LocalId, string Name)>();
         foreach (var s in local)
-            byNetwork[s.Network] = (new List<string> { "This site" }, s.Id, s.Name);
+            byNetwork[s.Network] = (new List<string> { LocalSiteName() }, s.Id, s.Name);
         foreach (var (site, snap) in peers)
         {
             if (snap == null) continue;
@@ -637,12 +641,12 @@ public class DeviceService
                 }
             }
         }
-        devices = devices.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
+        devices = byMac.Values.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
 
         // merged subnet cards: one card per unique network, labeled with all sites that have it
         var byNetwork = new Dictionary<string, (List<string> Sites, int LocalId, string Name)>();
         foreach (var s in local.SubnetStats)
-            byNetwork[s.Network] = (new List<string> { "This site" }, s.Id, s.Name);
+            byNetwork[s.Network] = (new List<string> { LocalSiteName() }, s.Id, s.Name);
         foreach (var (site, snap) in peers)
         {
             if (snap == null) continue;
@@ -676,7 +680,7 @@ public class DeviceService
         var peers = await _peer.FetchAllAsync();
         var ports = await GetPortListsAsync();
 
-        var sites = new List<string> { "This site" };
+        var sites = new List<string> { LocalSiteName() };
         var name = localSubnet?.Name ?? network;
         var remoteSubnets = new List<(string SiteName, RemoteSubnetDto Sub)>();
         foreach (var (site, snap) in peers)
@@ -717,7 +721,7 @@ public class DeviceService
                 }
             }
         }
-        dtos = dtos.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
+        dtos = byMac.Values.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
 
         var unnamed = dtos.Where(d => IsUnnamed(d) && !d.IsHidden).OrderByDescending(d => d.LastSeenAt).ToList();
         var online = dtos.Where(d => !IsUnnamed(d) && !d.IsHidden && d.Online).OrderBy(d => d.Name).ToList();

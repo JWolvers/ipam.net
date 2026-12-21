@@ -32,7 +32,7 @@ public record DeviceDto(
     bool Online,
     List<IpDto> IpAddresses,
     string? SiteName = null,        // null = local device row; otherwise the site that owns the row
-    List<string>? SiteNames = null); // all sites this device has entries at (pills; includes "This site" when local)
+    List<string>? SiteNames = null); // all sites this device has entries at (pills; includes the local site name when local)
 
 public record SubnetStatDto(
     int Id,              // local subnet id, or 0 when only remote sites have this network
