@@ -1,16 +1,17 @@
 @inject DeviceService Devices
 
 <div class="sidebar">
-    <div class="brand"><i class="bx bx-globe"></i> IPAM.NET</div>
+    <div class="brand" title="IPAM.NET"><i class="bx bx-globe"></i> <span class="navlabel">IPAM.NET</span></div>
 
     <nav class="nav">
-        <NavLink href="/" Match="NavLinkMatch.All" class="navlink">
-            <i class="bx bx-grid-alt"></i> Dashboard
+        <NavLink href="/" Match="NavLinkMatch.All" class="navlink" title="Dashboard">
+            <i class="bx bx-grid-alt"></i>
+            <span class="navlabel">Dashboard</span>
         </NavLink>
 
         @foreach (var s in subnets)
         {
-            <NavLink href="@($"/subnet/n/{s.Key}")" class="navlink">
+            <NavLink href="@($"/subnet/n/{s.Key}")" class="navlink" title="@($"{s.Name} ({s.Network})")">
                 <i class="bx bx-network-chart"></i>
                 <span class="navlabel">@s.Name<span class="cidr">@s.Network · @string.Join(", ", s.Sites)</span></span>
             </NavLink>
@@ -18,11 +19,13 @@
     </nav>
 
     <div class="nav-bottom">
-        <NavLink href="/recyclebin" class="navlink">
-            <i class="bx bx-trash-alt"></i> Recycle bin
+        <NavLink href="/recyclebin" class="navlink" title="Recycle bin">
+            <i class="bx bx-trash-alt"></i>
+            <span class="navlabel">Recycle bin</span>
         </NavLink>
-        <NavLink href="/config" class="navlink">
-            <i class="bx bx-cog"></i> Configuration
+        <NavLink href="/config" class="navlink" title="Configuration">
+            <i class="bx bx-cog"></i>
+            <span class="navlabel">Configuration</span>
         </NavLink>
     </div>
 </div>
