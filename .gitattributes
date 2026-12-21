@@ -1,3 +1,9 @@
 * text=auto
 *.gz binary
 *.png binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+# icon fonts are not text even though the svg variant looks like xml
+src/Ipam/wwwroot/vendor/**/*.svg binary
