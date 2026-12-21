@@ -171,10 +171,6 @@ public class DeviceService
 
         var ownedIps = new HashSet<string>(devices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
         var unclaimed = await GetUnclaimedAsync(subnets, null, ownedIps);
-        var hiddenUnclaimed = (await GetHiddenUnclaimedAsync())
-            .Where(ip => subnets.Any(s => IpNet.Contains(s.Network, ip)))
-            .OrderBy(IpNet.ToUint)
-            .ToList();
 
         var stats = new List<SubnetStatDto>();
         foreach (var s in subnets)
@@ -190,7 +186,7 @@ public class DeviceService
         }
 
         var list = dtos.Where(d => !d.IsHidden).OrderBy(d => d.Name ?? d.Mac).ToList();
-        return new DashboardModel(unnamed, unclaimed, hiddenUnclaimed, stats, list);
+        return new DashboardModel(unnamed, unclaimed, stats, list);
     }
 
     public async Task<SubnetModel?> GetSubnetAsync(int subnetId)

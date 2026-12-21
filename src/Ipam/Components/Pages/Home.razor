@@ -60,24 +60,6 @@
         }
     </div>
 }
-@if (model != null && model.HiddenUnclaimedIps.Count > 0)
-{
-    <details class="details">
-        <summary>Hidden discovered IPs (@model.HiddenUnclaimedIps.Count)</summary>
-        <table class="table">
-            <thead><tr><th>IP</th><th></th></tr></thead>
-            <tbody>
-            @foreach (var ip in model.HiddenUnclaimedIps)
-            {
-                <tr>
-                    <td><code>@ip</code></td>
-                    <td><button class="btn small" @onclick="() => UnhideIp(ip)">Unhide</button></td>
-                </tr>
-            }
-            </tbody>
-        </table>
-    </details>
-}
 
 <h2>Subnets</h2>
 @if (model == null) { }
@@ -257,12 +239,6 @@ else
     private async Task HideIp(string ip)
     {
         try { error = null; await Devices.SetUnclaimedHiddenAsync(ip, true); await Load(); }
-        catch (Exception ex) { error = ex.Message; }
-    }
-
-    private async Task UnhideIp(string ip)
-    {
-        try { error = null; await Devices.SetUnclaimedHiddenAsync(ip, false); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
