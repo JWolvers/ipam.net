@@ -11,6 +11,7 @@ on:
     tags:
       - "v*.*.*"
       - "v*.*.*-*"
+  workflow_dispatch:   # allows re-running for an existing tag from the Actions tab
 
 permissions:
   contents: write
