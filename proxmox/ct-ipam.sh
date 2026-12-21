@@ -134,7 +134,13 @@ done
 echo "==> Container IP: ${IP:-<none — check DHCP>}"
 
 echo "==> Installing IPAM inside CT $CT_ID (latest release binary, systemd service)"
-pct exec "$CT_ID" -- bash -c "curl -fsSL '${REPO_RAW}/proxmox/install-ipam.sh' | bash -s -- '$ADMIN_PASSWORD'"
+# NOTE: a fresh container template has no curl/wget, so download on the host
+# and push the installer in instead of piping curl inside the CT.
+TMP_INSTALL="$(mktemp /tmp/ipam-install.XXXXXX.sh)"
+curl -fsSL "${REPO_RAW}/proxmox/install-ipam.sh" -o "$TMP_INSTALL"
+pct push "$CT_ID" "$TMP_INSTALL" /tmp/install-ipam.sh
+rm -f "$TMP_INSTALL"
+pct exec "$CT_ID" -- env IPAM_RELEASE="${IPAM_RELEASE:-}" bash /tmp/install-ipam.sh "$ADMIN_PASSWORD"
 
 echo
 echo "Done. IPAM is at  http://${IP:-<container-ip>}:8080"
