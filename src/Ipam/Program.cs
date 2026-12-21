@@ -63,6 +63,9 @@ app.UseAntiforgery();
 app.UseWebSockets();
 
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+// Serves wwwroot + _framework/blazor.web.js from the publish-time static web assets
+// manifest — required for single-file publishes, where UseStaticFiles alone finds no files.
+app.MapStaticAssets();
 app.MapAdminEndpoints();
 
 // VNC thumbnail image for a device IP.
