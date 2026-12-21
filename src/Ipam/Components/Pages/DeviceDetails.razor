@@ -12,156 +12,187 @@
 }
 else
 {
-    <h1>@(string.IsNullOrWhiteSpace(device.Name) ? "Unnamed device" : device.Name)</h1>
+    <div class="page-head">
+        <h1>@(string.IsNullOrWhiteSpace(device.Name) ? "Unnamed device" : device.Name)</h1>
+        <span class="badge @(device.Online ? "online" : "offline")">@(device.Online ? "online" : "offline")</span>
+        @if (device.IsHidden)
+        {
+            <span class="badge warn">hidden</span>
+        }
+        @if (device.IsDeleted)
+        {
+            <span class="badge offline">in recycle bin</span>
+        }
+        <span class="spacer"></span>
+        @if (!device.IsDeleted)
+        {
+            <button class="btn small" @onclick="ToggleHide">@(device.IsHidden ? "Unhide device" : "Hide device")</button>
+            <button class="btn small danger" @onclick="Delete" disabled="@device.Online"
+                    title="@(device.Online ? "Device is online — only offline devices can be removed" : "Move to recycle bin")">Remove device</button>
+        }
+        else
+        {
+            <a class="btn small" href="/recyclebin">Open recycle bin</a>
+        }
+    </div>
 
     @if (!string.IsNullOrEmpty(error))
     {
         <div class="alert">@error</div>
     }
-
     @if (device.IsDeleted)
     {
-        <div class="alert">This device is in the recycle bin (removed @Fmt(device.DeletedAt)). <a href="/recyclebin">Open recycle bin</a></div>
+        <div class="alert">This device is in the recycle bin (removed @Fmt(device.DeletedAt)).</div>
     }
 
-    <table class="kv">
-        <tr><td>MAC</td><td>
-            @{ var macs = device.Macs ?? new List<string> { device.Mac }; }
-            @foreach (var m in macs)
-            {
-                <div>
-                    <code>@m</code>@(Oui.VendorForMac(m) is string v && v != "" ? $" · {v}" : "")
-                    @if (macs.Count > 1 && !device.IsDeleted)
+    <div class="grid-2">
+        <div class="panel">
+            <h2>Details</h2>
+            <table class="kv">
+                <tr><td>MAC</td><td>
+                    @{ var macs = device.Macs ?? new List<string> { device.Mac }; }
+                    @foreach (var m in macs)
                     {
-                        <button class="btn small" @onclick="() => Split(m)" title="Split this MAC back into its own separate device">Split</button>
+                        <div>
+                            <code>@m</code>@(Oui.VendorForMac(m) is string v && v != "" ? $" · {v}" : "")
+                            @if (macs.Count > 1 && !device.IsDeleted)
+                            {
+                                <button class="btn small" @onclick="() => Split(m)" title="Split this MAC back into its own separate device">Split</button>
+                            }
+                        </div>
                     }
-                </div>
-            }
-        </td></tr>
-        @if (device.SiteName != null)
+                </td></tr>
+                @if (device.SiteName != null)
+                {
+                    <tr><td>Managed at site</td><td><span class="badge">@device.SiteName</span> (edits are forwarded there)</td></tr>
+                }
+                <tr><td>Sites</td><td>
+                    @foreach (var s in (device.SiteNames ?? new List<string>()))
+                    {
+                        <span class="badge manual" title="device has entries at this site">@s</span>
+                    }
+                </td></tr>
+                <tr><td>Vendor</td><td>@(device.Vendor ?? "unknown")</td></tr>
+                <tr><td>First seen</td><td>@device.CreatedAt.ToLocalTime().ToString("g")</td></tr>
+                <tr><td>Last seen</td><td>@Fmt(device.LastSeenAt)</td></tr>
+            </table>
+        </div>
+
+        @if (!device.IsDeleted)
         {
-            <tr><td>Managed at site</td><td><span class="badge">@device.SiteName</span> (edits are forwarded there)</td></tr>
+            <div class="panel">
+                <h2>Rename</h2>
+                <form class="card-form" style="max-width:380px;" @onsubmit:preventDefault="true" @onsubmit="SaveName">
+                    <input type="text" @bind="name" placeholder="device name" />
+                    <div class="card-actions">
+                        <button class="btn primary" type="submit">Save</button>
+                        @if (!string.IsNullOrWhiteSpace(device.Name))
+                        {
+                            <button class="btn" type="button" @onclick="ClearName">Make unnamed</button>
+                        }
+                    </div>
+                </form>
+            </div>
         }
-        <tr><td>Sites</td><td>
-            @foreach (var s in (device.SiteNames ?? new List<string>()))
-            {
-                <span class="badge manual" title="device has entries at this site">@s</span>
-            }
-        </td></tr>
-        <tr><td>Vendor</td><td>@(device.Vendor ?? "unknown")</td></tr>
-        <tr><td>Status</td><td>@(device.Online ? "online" : "offline")</td></tr>
-        <tr><td>First seen</td><td>@device.CreatedAt.ToLocalTime().ToString("g")</td></tr>
-        <tr><td>Last seen</td><td>@Fmt(device.LastSeenAt)</td></tr>
-        @if (device.IsHidden)
-        {
-            <tr><td>Hidden</td><td>yes</td></tr>
-        }
-    </table>
+    </div>
 
     @if (!device.IsDeleted)
     {
-        <h2>Rename</h2>
-        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveName">
-            <input type="text" @bind="name" placeholder="device name" />
-            <button class="btn primary" type="submit">Save</button>
-            @if (!string.IsNullOrWhiteSpace(device.Name))
+        <div class="panel">
+            <h2>IP addresses</h2>
+            @if (device.IpAddresses.Count == 0)
             {
-                <button class="btn" type="button" @onclick="ClearName">Make unnamed</button>
+                <p class="muted">No IP addresses.</p>
             }
-        </form>
+            else
+            {
+                <div class="table-wrap"><table class="table">
+                    <thead><tr><th>IP</th><th>MAC</th><th>Subnet</th><th>Source</th><th>Open ports</th><th>Last seen</th><th>Status</th><th>Connect</th><th class="actions-col"></th></tr></thead>
+                    <tbody>
+                    @foreach (var ip in device.IpAddresses)
+                    {
+                        <tr>
+                            <td><code>@ip.IpAddress</code></td>
+                            <td><code>@(ip.Mac ?? "")</code></td>
+                            <td>@(ip.SubnetNetwork ?? "—")</td>
+                            <td><span class="badge @(ip.Source == IpSource.Manual ? "manual" : "")">@(ip.Source == IpSource.Manual ? "manual" : "discovered")</span></td>
+                            <td>@(ip.OpenPorts ?? "—")</td>
+                            <td>@Fmt(ip.LastSeenAt)</td>
+                            <td>@(ip.Online ? "online" : "offline")</td>
+                            <td class="actions-col">
+                                <div class="actions">
+                                @if (ip.HttpUrl != null)
+                                {
+                                    <a class="btn small" href="@ip.HttpUrl" target="_blank" rel="noopener" title="Open web interface in a new tab (@ip.HttpUrl)">Web</a>
+                                }
+                                @if (ip.VncPort != null)
+                                {
+                                    <a class="btn small" href="@(ip.SiteBaseUrl)/console/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="VNC console (port @ip.VncPort) — password is asked in the browser, never stored">VNC</a>
+                                }
+                                @if (ip.SshPort != null)
+                                {
+                                    <a class="btn small" href="@(ip.SiteBaseUrl)/ssh/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="SSH terminal (port @ip.SshPort) — credentials are asked in the browser, never stored">SSH</a>
+                                }
+                                </div>
+                            </td>
+                            <td class="actions-col">
+                                <div class="actions">
+                                    <button class="btn small danger" @onclick="() => RemoveIp(ip)">Remove</button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+            }
+            <form class="inline" @onsubmit:preventDefault="true" @onsubmit="AddIp">
+                <input type="text" @bind="newIp" placeholder="e.g. 192.168.1.50" />
+                <button class="btn primary" type="submit">Add IP manually</button>
+            </form>
+            <p class="muted">The IP is matched to a configured subnet automatically. An IP can only be assigned to one device at a time.</p>
+        </div>
 
-        <h2>Merge with other devices</h2>
-        @if (candidates == null)
-        {
-            <p class="muted">Loading…</p>
-        }
-        else if (candidates.Count == 0)
-        {
-            <p class="muted">No other devices on this site to merge with.</p>
-        }
-        else
-        {
-            <input class="table-search" type="text" @bind="mergeSearch" placeholder="Filter devices by name, MAC, vendor or IP…" />
-            <div class="table-wrap"><table class="table">
-                <thead><tr><th></th><th>Name</th><th>MAC</th><th>Vendor</th><th>IP addresses</th></tr></thead>
-                <tbody>
-                @foreach (var c in FilteredCandidates)
-                {
-                    <tr>
-                        <td><input type="checkbox" checked="@selected.Contains(c.Mac)" @onchange="e => Toggle(c.Mac, e)" /></td>
-                        <td>@(string.IsNullOrWhiteSpace(c.Name) ? "Unnamed" : c.Name)</td>
-                        <td>
-                            @foreach (var m in (c.Macs ?? new List<string> { c.Mac }))
-                            {
-                                <div><code>@m</code></div>
-                            }
-                        </td>
-                        <td>@(c.Vendor ?? "—")</td>
-                        <td>@string.Join(", ", c.IpAddresses.Select(i => i.IpAddress))</td>
-                    </tr>
-                }
-                </tbody>
-            </table></div>
-            <p>
-                <button class="btn primary" @onclick="MergeSelected" disabled="@(selected.Count == 0)">
-                    Merge selected (@selected.Count) into this device
-                </button>
-            </p>
-            <p class="muted">The selected devices (all their MACs and IP addresses) become one device with this one. The merge is synced to all connected sites.</p>
-        }
-
-        <h2>IP addresses</h2>
-        @if (device.IpAddresses.Count == 0)
-        {
-            <p class="muted">No IP addresses.</p>
-        }
-        else
-        {
-            <div class="table-wrap"><table class="table">
-                <thead><tr><th>IP</th><th>MAC</th><th>Subnet</th><th>Source</th><th>Open ports</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
-                <tbody>
-                @foreach (var ip in device.IpAddresses)
-                {
-                    <tr>
-                        <td><code>@ip.IpAddress</code></td>
-                        <td><code>@(ip.Mac ?? "")</code></td>
-                        <td>@(ip.SubnetNetwork ?? "—")</td>
-                        <td><span class="badge @(ip.Source == IpSource.Manual ? "manual" : "")">@(ip.Source == IpSource.Manual ? "manual" : "discovered")</span></td>
-                        <td>@(ip.OpenPorts ?? "—")</td>
-                        <td>@Fmt(ip.LastSeenAt)</td>
-                        <td>@(ip.Online ? "online" : "offline")</td>
-                        <td>
-                            @if (ip.HttpUrl != null)
-                            {
-                                <a class="btn small" href="@ip.HttpUrl" target="_blank" rel="noopener" title="Open web interface in a new tab (@ip.HttpUrl)">Web</a>
-                            }
-                            @if (ip.VncPort != null)
-                            {
-                                <a class="btn small" href="@(ip.SiteBaseUrl)/console/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="VNC console (port @ip.VncPort) — password is asked in the browser, never stored">VNC</a>
-                            }
-                            @if (ip.SshPort != null)
-                            {
-                                <a class="btn small" href="@(ip.SiteBaseUrl)/ssh/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="SSH terminal (port @ip.SshPort) — credentials are asked in the browser, never stored">SSH</a>
-                            }
-                            <button class="btn small danger" @onclick="() => RemoveIp(ip)">Remove</button>
-                        </td>
-                    </tr>
-                }
-                </tbody>
-            </table></div>
-        }
-        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="AddIp">
-            <input type="text" @bind="newIp" placeholder="e.g. 192.168.1.50" />
-            <button class="btn primary" type="submit">Add IP manually</button>
-        </form>
-        <p class="muted">The IP is matched to a configured subnet automatically. An IP can only be assigned to one device at a time.</p>
-
-        <h2>Actions</h2>
-        <p>
-            <button class="btn" @onclick="ToggleHide">@(device.IsHidden ? "Unhide device" : "Hide device")</button>
-            <button class="btn danger" @onclick="Delete" disabled="@device.Online"
-                    title="@(device.Online ? "Device is online — only offline devices can be removed" : "Move to recycle bin")">Remove device</button>
-        </p>
+        <div class="panel">
+            <h2>Merge with other devices</h2>
+            @if (candidates == null)
+            {
+                <p class="muted">Loading…</p>
+            }
+            else if (candidates.Count == 0)
+            {
+                <p class="muted">No other devices on this site to merge with.</p>
+            }
+            else
+            {
+                <input class="table-search" type="text" @bind="mergeSearch" placeholder="Filter devices by name, MAC, vendor or IP…" />
+                <div class="table-wrap"><table class="table">
+                    <thead><tr><th></th><th>Name</th><th>MAC</th><th>Vendor</th><th>IP addresses</th></tr></thead>
+                    <tbody>
+                    @foreach (var c in FilteredCandidates)
+                    {
+                        <tr>
+                            <td><input type="checkbox" checked="@selected.Contains(c.Mac)" @onchange="e => Toggle(c.Mac, e)" /></td>
+                            <td>@(string.IsNullOrWhiteSpace(c.Name) ? "Unnamed" : c.Name)</td>
+                            <td>
+                                @foreach (var m in (c.Macs ?? new List<string> { c.Mac }))
+                                {
+                                    <div><code>@m</code></div>
+                                }
+                            </td>
+                            <td>@(c.Vendor ?? "—")</td>
+                            <td>@string.Join(", ", c.IpAddresses.Select(i => i.IpAddress))</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+                <div class="card-actions">
+                    <button class="btn primary" @onclick="MergeSelected" disabled="@(selected.Count == 0)">
+                        Merge selected (@selected.Count) into this device
+                    </button>
+                </div>
+                <p class="muted">The selected devices (all their MACs and IP addresses) become one device with this one. The merge is synced to all connected sites.</p>
+            }
+        </div>
     }
 }
 

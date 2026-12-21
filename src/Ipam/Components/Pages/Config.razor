@@ -21,152 +21,165 @@ else
         <div class="alert">@error</div>
     }
 
-    <h2>Subnets</h2>
-    @if (subnets == null)
-    {
-        <p class="muted">Loading…</p>
-    }
-    else if (subnets.Count == 0)
-    {
-        <p class="muted">No subnets yet.</p>
-    }
-    else
-    {
-        <div class="table-wrap"><table class="table">
-            <thead><tr><th>Name</th><th>Network (CIDR)</th><th>Created</th><th></th></tr></thead>
-            <tbody>
-            @foreach (var s in subnets)
-            {
-                <tr>
-                    <td>@s.Name</td>
-                    <td><code>@s.Network</code></td>
-                    <td>@s.CreatedAt.ToLocalTime().ToString("g")</td>
-                    <td><button class="btn small danger" @onclick="() => Remove(s.Id)" title="Remove subnet (device IPs are kept)">Remove</button></td>
-                </tr>
-            }
-            </tbody>
-        </table></div>
-    }
-
-    <h2>Add subnet</h2>
-    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="Add">
-        <input type="text" @bind="name" placeholder="Name (e.g. Home LAN)" />
-        <input type="text" @bind="network" placeholder="CIDR (e.g. 192.168.1.0/24)" />
-        <button class="btn primary" type="submit">Add</button>
-    </form>
-    <p class="muted">The app ping-sweeps every host of each subnet; online IPs that belong to no device can be claimed from the subnet page. No elevated permissions needed.</p>
-
-    <h2>Port scanning</h2>
-    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SavePorts" style="align-items:flex-start;">
-        <div>
-            <div><label>Ports to scan (comma list, ranges ok: 5900-5905)</label></div>
-            <input type="text" @bind="scanPorts" style="width:420px;" />
-        </div>
-        <div>
-            <div><label>VNC ports</label></div>
-            <input type="text" @bind="vncPorts" style="width:160px;" />
-        </div>
-        <div>
-            <div><label>SSH ports</label></div>
-            <input type="text" @bind="sshPorts" style="width:120px;" />
-        </div>
-        <div>
-            <div><label>HTTP(S) ports</label></div>
-            <input type="text" @bind="httpPorts" style="width:260px;" />
-        </div>
-        <button class="btn" type="submit">Save</button>
-    </form>
-    <p class="muted">Devices with an open port from the HTTP(S) list get a "Web" button that opens the page in a new tab; from the VNC list a "VNC" console button (noVNC, password asked in the browser); from the SSH list an "SSH" terminal button (xterm.js). Credentials are never stored on the server — "remember me" keeps them in the browser's localStorage only.</p>
-
-    <h2>Sites (multi-site, peer-to-peer — no master/slave)</h2>
-    @if (sites == null)
-    {
-        <p class="muted">Loading…</p>
-    }
-    else
-    {
-        var local = sites.First(s => s.IsLocal);
-        <h3>@local.Name</h3>
-        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveLocalSite">
-            <input type="text" @bind="localSiteName" placeholder="Site name" />
-            <input type="text" @bind="localSiteUrl" placeholder="URL reachable by peers, e.g. http://192.168.1.10:8080 or http://[fd00::10]:8080" style="width:380px;" />
-            <button class="btn" type="submit">Save</button>
-        </form>
-        <p class="muted">Current: <strong>@local.Name</strong> — <code>@local.BaseUrl</code></p>
-
-        <h3>Connected sites</h3>
-        var peerList = sites.Where(s => !s.IsLocal).ToList();
-        @if (peerList.Count == 0)
+    <div class="panel">
+        <h2>Subnets</h2>
+        @if (subnets == null)
         {
-            <p class="muted">No peer sites yet. Add one below — it will show up as a pending incoming connection there and must be confirmed in that site's Configuration page too.</p>
+            <p class="muted">Loading…</p>
+        }
+        else if (subnets.Count == 0)
+        {
+            <p class="muted">No subnets yet.</p>
         }
         else
         {
             <div class="table-wrap"><table class="table">
-                <thead><tr><th>Name</th><th>URL</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th>Name</th><th>Network (CIDR)</th><th>Created</th><th class="actions-col"></th></tr></thead>
                 <tbody>
-                @foreach (var p in peerList)
+                @foreach (var s in subnets)
                 {
                     <tr>
-                        <td>@p.Name</td>
-                        <td><code>@p.BaseUrl</code></td>
-                        <td>
-                            @if (p.Status == Site.StatusConfirmed)
-                            {
-                                <span class="badge online">confirmed</span>
-                            }
-                            else
-                            {
-                                <span class="badge warn">pending — confirm on both sides</span>
-                            }
-                        </td>
-                        <td>
-                            @if (p.Status != Site.StatusConfirmed)
-                            {
-                                <button class="btn small primary" @onclick="() => ConfirmPeer(p.Id)">Confirm</button>
-                            }
-                            <button class="btn small danger" @onclick="() => RemovePeer(p.Id)">Remove</button>
-                        </td>
+                        <td>@s.Name</td>
+                        <td><code>@s.Network</code></td>
+                        <td>@s.CreatedAt.ToLocalTime().ToString("g")</td>
+                        <td class="actions-col"><div class="actions">
+                            <button class="btn small danger" @onclick="() => Remove(s.Id)" title="Remove subnet (device IPs are kept)">Remove</button>
+                        </div></td>
                     </tr>
                 }
                 </tbody>
             </table></div>
         }
 
-        <h3>Add site</h3>
-        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="AddPeer">
-            <input type="text" @bind="peerName" placeholder="Site name (e.g. Branch office)" />
-            <input type="text" @bind="peerUrl" placeholder="URL, e.g. http://10.0.0.5:8080" style="width:300px;" />
-            <input type="password" @bind="peerSecret" placeholder="Shared secret (enter the same on the other site)" style="width:260px;" />
-            <button class="btn primary" type="submit">Connect</button>
+        <h3>Add subnet</h3>
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="Add">
+            <input type="text" @bind="name" placeholder="Name (e.g. Home LAN)" />
+            <input type="text" @bind="network" placeholder="CIDR (e.g. 192.168.1.0/24)" />
+            <button class="btn primary" type="submit">Add</button>
         </form>
-        <p class="muted">Both sites must confirm the connection in their own Configuration page before data is exchanged. Each site keeps its own subnets; the same subnet may exist on several sites (an IP is unique per site, not globally). Devices are global by MAC and may have IPs from any site.</p>
-    }
+        <p class="muted">The app ping-sweeps every host of each subnet; online IPs that belong to no device can be claimed from the subnet page. No elevated permissions needed.</p>
+    </div>
 
-    <h2>Settings</h2>
-    <p class="muted">All settings are stored in the database and apply immediately. Database location: <code>@Settings.DataPath</code></p>
+    <div class="panel">
+        <h2>Port scanning</h2>
+        <form @onsubmit:preventDefault="true" @onsubmit="SavePorts">
+            <div class="form-grid">
+                <div class="field">
+                    <label>Ports to scan (comma list, ranges ok: 5900-5905)</label>
+                    <input type="text" @bind="scanPorts" />
+                </div>
+                <div class="field">
+                    <label>HTTP(S) ports — devices with an open one get a "Web" button</label>
+                    <input type="text" @bind="httpPorts" />
+                </div>
+                <div class="field">
+                    <label>VNC ports — devices with an open one get a "VNC" console button (noVNC)</label>
+                    <input type="text" @bind="vncPorts" />
+                </div>
+                <div class="field">
+                    <label>SSH ports — devices with an open one get an "SSH" terminal button (xterm.js)</label>
+                    <input type="text" @bind="sshPorts" />
+                </div>
+            </div>
+            <button class="btn" type="submit">Save</button>
+        </form>
+        <p class="muted">Open ports are shown on the device pages. Credentials for the VNC/SSH buttons are never stored on the server — "remember me" keeps them in the browser's localStorage only.</p>
+    </div>
 
-    <h3>Discovery</h3>
-    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveDiscovery">
-        <div>
-            <div><label>Poll interval (seconds)</label></div>
-            <input type="text" @bind="pollInterval" style="width:110px;" />
-        </div>
-        <div>
-            <div><label>Online window (seconds — device counts as online if pinged within this)</label></div>
-            <input type="text" @bind="onlineWindow" style="width:110px;" />
-        </div>
-        <button class="btn" type="submit">Save</button>
-    </form>
+    <div class="panel">
+        <h2>Sites (multi-site, peer-to-peer — no master/slave)</h2>
+        @if (sites == null)
+        {
+            <p class="muted">Loading…</p>
+        }
+        else
+        {
+            var local = sites.First(s => s.IsLocal);
+            <h3>This site</h3>
+            <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveLocalSite">
+                <input type="text" @bind="localSiteName" placeholder="Site name" />
+                <input type="text" @bind="localSiteUrl" placeholder="URL reachable by peers, e.g. http://192.168.1.10:8080 or http://[fd00::10]:8080" style="width:380px;" />
+                <button class="btn" type="submit">Save</button>
+            </form>
+            <p class="muted">Current: <strong>@local.Name</strong> — <code>@local.BaseUrl</code></p>
 
-    <h3>Admin password</h3>
-    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveAdminPassword">
-        <input type="password" @bind="newAdminPassword" placeholder="new admin password" />
-        <button class="btn" type="submit">Change password</button>
-    </form>
-    <p class="muted">Used to sign in on the login page and to protect the Configuration page and admin API.</p>
+            <h3>Connected sites</h3>
+            var peerList = sites.Where(s => !s.IsLocal).ToList();
+            @if (peerList.Count == 0)
+            {
+                <p class="muted">No peer sites yet. Add one below — it will show up as a pending incoming connection there and must be confirmed in that site's Configuration page too.</p>
+            }
+            else
+            {
+                <div class="table-wrap"><table class="table">
+                    <thead><tr><th>Name</th><th>URL</th><th>Status</th><th class="actions-col"></th></tr></thead>
+                    <tbody>
+                    @foreach (var p in peerList)
+                    {
+                        <tr>
+                            <td>@p.Name</td>
+                            <td><code>@p.BaseUrl</code></td>
+                            <td>
+                                @if (p.Status == Site.StatusConfirmed)
+                                {
+                                    <span class="badge online">confirmed</span>
+                                }
+                                else
+                                {
+                                    <span class="badge warn">pending — confirm on both sides</span>
+                                }
+                            </td>
+                            <td class="actions-col"><div class="actions">
+                                @if (p.Status != Site.StatusConfirmed)
+                                {
+                                    <button class="btn small primary" @onclick="() => ConfirmPeer(p.Id)">Confirm</button>
+                                }
+                                <button class="btn small danger" @onclick="() => RemovePeer(p.Id)">Remove</button>
+                            </div></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+            }
 
-    <p><a class="btn" href="/logout">Sign out</a></p>
+            <h3>Add site</h3>
+            <form class="inline" @onsubmit:preventDefault="true" @onsubmit="AddPeer">
+                <input type="text" @bind="peerName" placeholder="Site name (e.g. Branch office)" />
+                <input type="text" @bind="peerUrl" placeholder="URL, e.g. http://10.0.0.5:8080" style="width:300px;" />
+                <input type="password" @bind="peerSecret" placeholder="Shared secret (enter the same on the other site)" style="width:260px;" />
+                <button class="btn primary" type="submit">Connect</button>
+            </form>
+            <p class="muted">Both sites must confirm the connection in their own Configuration page before data is exchanged. Each site keeps its own subnets; the same subnet may exist on several sites (an IP is unique per site, not globally). Devices are global by MAC and may have IPs from any site.</p>
+        }
+    </div>
+
+    <div class="panel">
+        <h2>Settings</h2>
+        <p class="muted">All settings are stored in the database and apply immediately. Database location: <code>@Settings.DataPath</code></p>
+
+        <h3>Discovery</h3>
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveDiscovery">
+            <div class="field" style="width:130px;">
+                <label>Poll interval (seconds)</label>
+                <input type="text" @bind="pollInterval" />
+            </div>
+            <div class="field" style="width:130px;">
+                <label>Online window (seconds)</label>
+                <input type="text" @bind="onlineWindow" />
+            </div>
+            <button class="btn" type="submit" style="align-self:flex-end;">Save</button>
+        </form>
+        <p class="muted">A device counts as online if it answered a ping within the online window.</p>
+
+        <h3>Admin password</h3>
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveAdminPassword">
+            <input type="password" @bind="newAdminPassword" placeholder="new admin password" />
+            <button class="btn" type="submit">Change password</button>
+        </form>
+        <p class="muted">Used to sign in on the login page and to protect the Configuration page and admin API.</p>
+
+        <p><a class="btn" href="/logout">Sign out</a></p>
+    </div>
 }
 
 @code {

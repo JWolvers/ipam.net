@@ -149,13 +149,13 @@ else
             if (model.HiddenUnclaimed.Count > 0)
             {
                 <div class="table-wrap"><table class="table">
-                    <thead><tr><th>Hidden discovered IP</th><th></th></tr></thead>
+                    <thead><tr><th>Hidden discovered IP</th><th class="actions-col"></th></tr></thead>
                     <tbody>
                     @foreach (var ip in model.HiddenUnclaimed)
                     {
                         <tr>
                             <td><code>@ip</code></td>
-                            <td><button class="btn small" @onclick="() => UnhideIp(ip)">Unhide</button></td>
+                            <td class="actions-col"><div class="actions"><button class="btn small" @onclick="() => UnhideIp(ip)">Unhide</button></div></td>
                         </tr>
                     }
                     </tbody>

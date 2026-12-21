@@ -10,9 +10,10 @@
             <SortTh Column="mac" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">MAC</SortTh>
             <SortTh Column="vendor" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Vendor</SortTh>
             <SortTh Column="ips" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">IP addresses</SortTh>
+            <th>Connect</th>
             <SortTh Column="lastseen" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Last seen</SortTh>
             <SortTh Column="status" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Status</SortTh>
-            <th></th>
+            <th class="actions-col">Actions</th>
         </tr>
     </thead>
     <tbody>
@@ -49,38 +50,47 @@
                 @foreach (var ip in d.IpAddresses)
                 {
                     <span class="ipchip @(ip.Online ? "online" : "offline")" title="@IpTitle(ip)">@ip.IpAddress@(ip.SiteBaseUrl == "" ? "" : $" ({SiteShort(ip)})")</span>
-                    @if (ip.HttpUrl != null)
-                    {
-                        <a class="btn small" href="@ip.HttpUrl" target="_blank" rel="noopener" title="Open web interface in a new tab (@ip.HttpUrl)">Web</a>
-                    }
-                    @if (ip.VncPort != null)
-                    {
-                        <a class="btn small" href="@(ip.SiteBaseUrl)/console/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="VNC console (port @ip.VncPort) — password is asked in the browser, never stored">VNC</a>
-                    }
-                    @if (ip.SshPort != null)
-                    {
-                        <a class="btn small" href="@(ip.SiteBaseUrl)/ssh/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="SSH terminal (port @ip.SshPort) — credentials are asked in the browser, never stored">SSH</a>
-                    }
                     @if (!string.IsNullOrEmpty(ip.OpenPorts))
                     {
-                        <div class="muted" style="font-size:11px;">ports: @ip.OpenPorts</div>
+                        <div class="muted ports-note">ports: @ip.OpenPorts</div>
                     }
                 }
             </td>
+            <td class="actions-col">
+                @{ var http = d.IpAddresses.FirstOrDefault(i => i.HttpUrl != null); }
+                @{ var vnc = d.IpAddresses.FirstOrDefault(i => i.VncPort != null); }
+                @{ var ssh = d.IpAddresses.FirstOrDefault(i => i.SshPort != null); }
+                <div class="actions">
+                @if (http != null)
+                {
+                    <a class="btn small" href="@http.HttpUrl" target="_blank" rel="noopener" title="Open web interface in a new tab (@http.HttpUrl)">Web</a>
+                }
+                @if (vnc != null)
+                {
+                    <a class="btn small" href="@(vnc.SiteBaseUrl)/console/@vnc.Id" target="@(vnc.SiteBaseUrl == "" ? null : "_blank")" title="VNC console on @vnc.IpAddress (port @vnc.VncPort) — password is asked in the browser, never stored">VNC</a>
+                }
+                @if (ssh != null)
+                {
+                    <a class="btn small" href="@(ssh.SiteBaseUrl)/ssh/@ssh.Id" target="@(ssh.SiteBaseUrl == "" ? null : "_blank")" title="SSH terminal on @ssh.IpAddress (port @ssh.SshPort) — credentials are asked in the browser, never stored">SSH</a>
+                }
+                </div>
+            </td>
             <td>@Fmt(d.LastSeenAt)</td>
             <td>@(d.Online ? "online" : "offline")</td>
-            <td>
-                <a class="btn small" href="/device/@d.Mac">Edit</a>
-                @if (ShowUnhide)
-                {
-                    <button class="btn small" @onclick="() => OnHide.InvokeAsync(d.Mac)">Unhide</button>
-                }
-                else
-                {
-                    <button class="btn small" @onclick="() => OnHide.InvokeAsync(d.Mac)">Hide</button>
-                }
-                <button class="btn small danger" @onclick="() => OnDelete.InvokeAsync(d.Mac)" disabled="@d.Online"
-                        title="@(d.Online ? "Device is online — only offline devices can be removed" : "Move to recycle bin")">Remove</button>
+            <td class="actions-col">
+                <div class="actions">
+                    <a class="btn small" href="/device/@d.Mac">Edit</a>
+                    @if (ShowUnhide)
+                    {
+                        <button class="btn small" @onclick="() => OnHide.InvokeAsync(d.Mac)">Unhide</button>
+                    }
+                    else
+                    {
+                        <button class="btn small" @onclick="() => OnHide.InvokeAsync(d.Mac)">Hide</button>
+                    }
+                    <button class="btn small danger" @onclick="() => OnDelete.InvokeAsync(d.Mac)" disabled="@d.Online"
+                            title="@(d.Online ? "Device is online — only offline devices can be removed" : "Move to recycle bin")">Remove</button>
+                </div>
             </td>
         </tr>
     }

@@ -124,9 +124,10 @@ else
             <SortTh Column="mac" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">MAC</SortTh>
             <SortTh Column="vendor" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Vendor</SortTh>
             <SortTh Column="ips" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">IP addresses</SortTh>
+            <th>Connect</th>
             <SortTh Column="lastseen" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Last seen</SortTh>
             <SortTh Column="status" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Status</SortTh>
-            <th></th>
+            <th class="actions-col">Actions</th>
         </tr></thead>
         <tbody>
         @foreach (var d in devicesSort.Apply(FilteredDevices))
@@ -137,9 +138,10 @@ else
                 <td>@Macs(d)</td>
                 <td>@(d.Vendor ?? "—")</td>
                 <td>@IpChips(d)</td>
+                <td class="actions-col"><div class="actions">@ConnectButtons(d)</div></td>
                 <td>@Fmt(d.LastSeenAt)</td>
                 <td>@StatusBadge(d)</td>
-                <td><a class="btn small" href="/device/@d.Mac">Edit</a></td>
+                <td class="actions-col"><div class="actions"><a class="btn small" href="/device/@d.Mac">Edit</a></div></td>
             </tr>
         }
         </tbody>
@@ -285,6 +287,27 @@ else
     private static MarkupString StatusBadge(DeviceDto d) => new(d.Online
         ? "<span class=\"badge online\">online</span>"
         : "<span class=\"badge offline\">offline</span>");
+
+    private static MarkupString ConnectButtons(DeviceDto d)
+    {
+        var http = d.IpAddresses.FirstOrDefault(i => i.HttpUrl != null);
+        var vnc = d.IpAddresses.FirstOrDefault(i => i.VncPort != null);
+        var ssh = d.IpAddresses.FirstOrDefault(i => i.SshPort != null);
+        var sb = new System.Text.StringBuilder();
+        if (http != null)
+            sb.Append($"<a class=\"btn small\" href=\"{http.HttpUrl}\" target=\"_blank\" rel=\"noopener\" title=\"Open web interface in a new tab ({http.HttpUrl})\">Web</a>");
+        if (vnc != null)
+        {
+            var t = vnc.SiteBaseUrl == "" ? "" : " target=\"_blank\"";
+            sb.Append($"<a class=\"btn small\" href=\"{vnc.SiteBaseUrl}/console/{vnc.Id}\"{t} title=\"VNC console on {vnc.IpAddress} (port {vnc.VncPort}) — password is asked in the browser, never stored\">VNC</a>");
+        }
+        if (ssh != null)
+        {
+            var t = ssh.SiteBaseUrl == "" ? "" : " target=\"_blank\"";
+            sb.Append($"<a class=\"btn small\" href=\"{ssh.SiteBaseUrl}/ssh/{ssh.Id}\"{t} title=\"SSH terminal on {ssh.IpAddress} (port {ssh.SshPort}) — credentials are asked in the browser, never stored\">SSH</a>");
+        }
+        return new MarkupString(sb.ToString());
+    }
 
     private static string Fmt(DateTime? t) => t.HasValue ? t.Value.ToLocalTime().ToString("g") : "never";
 
