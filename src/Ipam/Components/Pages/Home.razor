@@ -33,10 +33,17 @@ else
 {
     <table class="table">
         <thead>
-            <tr><th>Assign name</th><th>MAC</th><th>Vendor</th><th>IP addresses</th><th>Last seen</th><th></th></tr>
+            <tr>
+                <SortTh Column="name" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">Assign name</SortTh>
+                <SortTh Column="mac" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">MAC</SortTh>
+                <SortTh Column="vendor" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">Vendor</SortTh>
+                <SortTh Column="ips" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">IP addresses</SortTh>
+                <SortTh Column="lastseen" ActiveColumn="@unnamedSort.Column" Desc="@unnamedSort.Descending" OnSort="c => unnamedSort.Toggle(c)">Last seen</SortTh>
+                <th></th>
+            </tr>
         </thead>
         <tbody>
-        @foreach (var d in model.UnnamedDevices)
+        @foreach (var d in unnamedSort.Apply(model.UnnamedDevices))
         {
             <tr>
                 <td>
@@ -68,9 +75,12 @@ else if (model.UnclaimedIps.Count == 0)
 else
 {
     <table class="table">
-        <thead><tr><th>IP</th><th>Create new device</th><th>…or assign to existing</th><th></th></tr></thead>
+        <thead><tr>
+            <SortTh Column="ip" ActiveColumn="@unclaimedSort.Column" Desc="@unclaimedSort.Descending" OnSort="c => unclaimedSort.Toggle(c)">IP</SortTh>
+            <th>Create new device</th><th>…or assign to existing</th><th></th>
+        </tr></thead>
         <tbody>
-        @foreach (var ip in model.UnclaimedIps)
+        @foreach (var ip in unclaimedSort.Apply(model.UnclaimedIps))
         {
             <tr>
                 <td><code>@ip</code></td>
@@ -158,9 +168,17 @@ else if (model.Devices.Count == 0)
 else
 {
     <table class="table">
-        <thead><tr><th>Name</th><th>MAC</th><th>Vendor</th><th>IP addresses</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
+        <thead><tr>
+            <SortTh Column="name" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Name</SortTh>
+            <SortTh Column="mac" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">MAC</SortTh>
+            <SortTh Column="vendor" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Vendor</SortTh>
+            <SortTh Column="ips" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">IP addresses</SortTh>
+            <SortTh Column="lastseen" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Last seen</SortTh>
+            <SortTh Column="status" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Status</SortTh>
+            <th></th>
+        </tr></thead>
         <tbody>
-        @foreach (var d in model.Devices)
+        @foreach (var d in devicesSort.Apply(model.Devices))
         {
             <tr>
                 <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)</td>
@@ -178,6 +196,9 @@ else
 
 @code {
     private DashboardModel? model;
+    private readonly TableSort<DeviceDto> unnamedSort = DeviceSort.Create("lastseen", descending: true);
+    private readonly TableSort<string> unclaimedSort = new("ip", _ => ip => IpNet.ToUint(ip));
+    private readonly TableSort<DeviceDto> devicesSort = DeviceSort.Create("name");
     private Dictionary<int, string> rename = new();
     private Dictionary<string, string> claimMac = new();
     private Dictionary<string, string> claimName = new();

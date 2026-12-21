@@ -3,18 +3,18 @@
 <table class="table">
     <thead>
         <tr>
-            <th>@(ShowRename ? "Assign name" : "Name")</th>
-            <th>MAC</th>
-            <th>Vendor</th>
+            <SortTh Column="name" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">@(ShowRename ? "Assign name" : "Name")</SortTh>
+            <SortTh Column="mac" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">MAC</SortTh>
+            <SortTh Column="vendor" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Vendor</SortTh>
             <th>Screen</th>
-            <th>IP addresses</th>
-            <th>Last seen</th>
-            <th>Status</th>
+            <SortTh Column="ips" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">IP addresses</SortTh>
+            <SortTh Column="lastseen" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Last seen</SortTh>
+            <SortTh Column="status" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Status</SortTh>
             <th></th>
         </tr>
     </thead>
     <tbody>
-    @foreach (var d in Devices)
+    @foreach (var d in sort.Apply(Devices))
     {
         <tr>
             <td>
@@ -86,6 +86,7 @@
     [Parameter] public EventCallback<int> OnHide { get; set; }
 
     private readonly Dictionary<int, string> names = new();
+    private readonly TableSort<DeviceDto> sort = DeviceSort.Create("name");
 
     protected override void OnParametersSet()
     {

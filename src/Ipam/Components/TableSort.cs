@@ -1,0 +1,49 @@
+namespace Ipam.Components;
+
+/// <summary>
+/// Per-table column sorting state. Clicking the active column toggles direction;
+/// clicking a new column sorts ascending by it.
+/// </summary>
+public class TableSort<T>
+{
+    private readonly Func<string, Func<T, IComparable?>> _keys;
+
+    public string Column { get; private set; }
+    public bool Descending { get; private set; }
+
+    public TableSort(string defaultColumn, Func<string, Func<T, IComparable?>> keys, bool descending = false)
+    {
+        Column = defaultColumn;
+        _keys = keys;
+        Descending = descending;
+    }
+
+    public void Toggle(string column)
+    {
+        if (Column == column) Descending = !Descending;
+        else { Column = column; Descending = false; }
+    }
+
+    public IEnumerable<T> Apply(IEnumerable<T> rows)
+    {
+        var key = _keys(Column);
+        return Descending ? rows.OrderByDescending(key) : rows.OrderBy(key);
+    }
+}
+
+/// <summary>Shared sort keys for device tables (name, mac, vendor, IPs, last seen, status).</summary>
+public static class DeviceSort
+{
+    public static readonly Dictionary<string, Func<Ipam.Data.DeviceDto, IComparable?>> Keys = new()
+    {
+        ["name"] = d => (d.Name ?? d.Mac).ToLowerInvariant(),
+        ["mac"] = d => d.Mac,
+        ["vendor"] = d => d.Vendor ?? "",
+        ["ips"] = d => d.IpAddresses.Select(i => Ipam.Services.IpNet.ToUint(i.IpAddress)).OrderBy(x => x).FirstOrDefault(),
+        ["lastseen"] = d => d.LastSeenAt,
+        ["status"] = d => d.Online ? 1 : 0,
+    };
+
+    public static TableSort<Ipam.Data.DeviceDto> Create(string defaultColumn, bool descending = false) =>
+        new(defaultColumn, c => Keys[c], descending);
+}

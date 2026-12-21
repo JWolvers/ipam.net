@@ -46,9 +46,12 @@ else
     else
     {
         <table class="table">
-            <thead><tr><th>IP</th><th>Create new device</th><th>…or assign to existing</th><th></th></tr></thead>
+            <thead><tr>
+                <SortTh Column="ip" ActiveColumn="@unclaimedSort.Column" Desc="@unclaimedSort.Descending" OnSort="c => unclaimedSort.Toggle(c)">IP</SortTh>
+                <th>Create new device</th><th>…or assign to existing</th><th></th>
+            </tr></thead>
             <tbody>
-            @foreach (var ip in model.Unclaimed)
+            @foreach (var ip in unclaimedSort.Apply(model.Unclaimed))
             {
                 <tr>
                     <td><code>@ip</code></td>
@@ -140,6 +143,7 @@ else
     private Dictionary<string, string> claimMac = new();
     private Dictionary<string, string> claimName = new();
     private Dictionary<string, int> claimDev = new();
+    private readonly TableSort<string> unclaimedSort = new("ip", _ => ip => IpNet.ToUint(ip));
 
     private IEnumerable<DeviceDto> AllDevices => model == null
         ? Enumerable.Empty<DeviceDto>()

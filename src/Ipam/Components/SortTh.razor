@@ -1,0 +1,17 @@
+<th class="sortable @(Active ? "sorted" : "")" @onclick="() => OnSort.InvokeAsync(Column)">
+    @ChildContent
+    @if (Active)
+    {
+        <i class="bx @(Desc ? "bx-down-arrow-alt" : "bx-up-arrow-alt")"></i>
+    }
+</th>
+
+@code {
+    [Parameter] public string Column { get; set; } = "";
+    [Parameter] public string? ActiveColumn { get; set; }
+    [Parameter] public bool Desc { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback<string> OnSort { get; set; }
+
+    private bool Active => ActiveColumn == Column;
+}
