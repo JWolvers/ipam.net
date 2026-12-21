@@ -1,0 +1,20 @@
+[Unit]
+Description=IPAM - IP address & device tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Run as an unprivileged user. Reading /proc/net/arp and unprivileged ping need no
+# capabilities; if the host's net.ipv4.ping_group_range is restrictive, either widen it:
+#   sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+# or install iputils-ping (its ping binary is setcap cap_net_raw) — the app falls back to it.
+User=ipam
+Group=ipam
+EnvironmentFile=/etc/ipam.env
+WorkingDirectory=/opt/ipam
+ExecStart=/opt/ipam/Ipam
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Ipam</RootNamespace>
+    <AssemblyName>Ipam</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+    <!-- Pinned to a patched release (transitive 2.1.11 has GHSA-2m69-gcr7-jv3q) -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- IEEE OUI vendor database (gzipped "OUI<TAB>vendor" lines), used for MAC -> manufacturer lookup. -->
+    <EmbeddedResource Include="Resources\oui.csv.gz" />
+  </ItemGroup>
+
+</Project>

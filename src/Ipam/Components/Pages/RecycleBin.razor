@@ -1,0 +1,77 @@
+@page "/recyclebin"
+@inject DeviceService Devices
+@implements IDisposable
+
+<PageTitle>Recycle bin</PageTitle>
+
+<h1>Recycle bin</h1>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="alert">@error</div>
+}
+
+@if (items == null)
+{
+    <p class="muted">Loading…</p>
+}
+else if (items.Count == 0)
+{
+    <p class="muted">Recycle bin is empty. Removed devices appear here and can be restored or purged.</p>
+}
+else
+{
+    <table class="table">
+        <thead><tr><th>Name</th><th>MAC</th><th>Vendor</th><th>IP addresses</th><th>Removed</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var d in items)
+        {
+            <tr>
+                <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)</td>
+                <td><code>@d.Mac</code></td>
+                <td>@(d.Vendor ?? "—")</td>
+                <td>@string.Join(", ", d.IpAddresses.Select(i => i.IpAddress))</td>
+                <td>@Fmt(d.DeletedAt)</td>
+                <td>
+                    <button class="btn small primary" @onclick="() => Restore(d.Id)">Restore</button>
+                    <button class="btn small danger" @onclick="() => Purge(d.Id)">Purge permanently</button>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<DeviceDto>? items;
+    private string? error;
+    private Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+        _timer = new Timer(async _ =>
+        {
+            try { await InvokeAsync(async () => { await Load(); StateHasChanged(); }); }
+            catch { }
+        }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
+    private async Task Load() => items = await Devices.GetRecycleBinAsync();
+
+    private async Task Restore(int id)
+    {
+        try { error = null; await Devices.RestoreAsync(id); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Purge(int id)
+    {
+        try { error = null; await Devices.PurgeAsync(id); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private static string Fmt(DateTime? t) => t.HasValue ? t.Value.ToLocalTime().ToString("g") : "never";
+
+    public void Dispose() => _timer?.Dispose();
+}

@@ -1,0 +1,221 @@
+@page "/device/{Id:int}"
+@inject DeviceService Devices
+@inject NavigationManager Nav
+@implements IDisposable
+
+<PageTitle>Device</PageTitle>
+
+@if (device == null)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <h1>@(string.IsNullOrWhiteSpace(device.Name) ? "Unnamed device" : device.Name)</h1>
+
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <div class="alert">@error</div>
+    }
+
+    @if (device.IsDeleted)
+    {
+        <div class="alert">This device is in the recycle bin (removed @Fmt(device.DeletedAt)).</div>
+        <p>
+            <button class="btn primary" @onclick="Restore">Restore</button>
+            <button class="btn danger" @onclick="Purge">Purge permanently</button>
+            <a class="btn" href="/recyclebin">Back to recycle bin</a>
+        </p>
+    }
+
+    <table class="kv">
+        <tr><td>MAC</td><td><code>@device.Mac</code></td></tr>
+        <tr><td>Vendor</td><td>@(device.Vendor ?? "unknown")</td></tr>
+        <tr><td>Status</td><td>@(device.Online ? "online" : "offline")</td></tr>
+        <tr><td>First seen</td><td>@device.CreatedAt.ToLocalTime().ToString("g")</td></tr>
+        <tr><td>Last seen</td><td>@Fmt(device.LastSeenAt)</td></tr>
+        @if (device.IsHidden)
+        {
+            <tr><td>Hidden</td><td>yes</td></tr>
+        }
+    </table>
+
+    @if (!device.IsDeleted)
+    {
+        <h2>Rename</h2>
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveName">
+            <input type="text" @bind="name" placeholder="device name" />
+            <button class="btn primary" type="submit">Save</button>
+            @if (!string.IsNullOrWhiteSpace(device.Name))
+            {
+                <button class="btn" type="button" @onclick="ClearName">Make unnamed</button>
+            }
+        </form>
+
+        <h2>VNC password</h2>
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveVncPassword">
+            <input type="password" @bind="vncPassword" placeholder="device-specific VNC password (empty = use default from Configuration)" />
+            <button class="btn" type="submit">Save</button>
+        </form>
+
+        <h2>IP addresses</h2>
+        @if (device.IpAddresses.Count == 0)
+        {
+            <p class="muted">No IP addresses.</p>
+        }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>IP</th><th>Screen</th><th>Subnet</th><th>Source</th><th>Open ports</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var ip in device.IpAddresses)
+                {
+                    <tr>
+                        <td><code>@ip.IpAddress</code></td>
+                        <td>
+                            @if (ip.HasThumbnail)
+                            {
+                                <img src="/thumbnail/@ip.Id" style="height:54px; border-radius:4px; border:1px solid var(--border);" alt="screen" />
+                            }
+                            else if (ip.VncPort != null)
+                            {
+                                <span class="muted">no thumbnail yet</span>
+                            }
+                        </td>
+                        <td>@(ip.SubnetNetwork ?? "—")</td>
+                        <td><span class="badge @(ip.Source == IpSource.Manual ? "manual" : "")">@(ip.Source == IpSource.Manual ? "manual" : "discovered")</span></td>
+                        <td>@(ip.OpenPorts ?? "—")</td>
+                        <td>@Fmt(ip.LastSeenAt)</td>
+                        <td>@(ip.Online ? "online" : "offline")</td>
+                        <td>
+                            @if (ip.HttpUrl != null)
+                            {
+                                <a class="btn small" href="/web/@ip.Id" title="Open web interface (@ip.HttpUrl)">Web</a>
+                            }
+                            @if (ip.VncPort != null)
+                            {
+                                <a class="btn small" href="/console/@ip.Id" title="Open VNC console (port @ip.VncPort)">Console</a>
+                                <button class="btn small" @onclick="() => RefreshThumb(ip.Id)" title="Capture a fresh VNC thumbnail now">Refresh</button>
+                            }
+                            <button class="btn small danger" @onclick="() => RemoveIp(ip.Id)">Remove</button>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="AddIp">
+            <input type="text" @bind="newIp" placeholder="e.g. 192.168.1.50" />
+            <button class="btn primary" type="submit">Add IP manually</button>
+        </form>
+        <p class="muted">The IP is matched to a configured subnet automatically. An IP can only be assigned to one device at a time.</p>
+
+        <h2>Actions</h2>
+        <p>
+            <button class="btn" @onclick="ToggleHide">@(device.IsHidden ? "Unhide device" : "Hide device")</button>
+            <button class="btn danger" @onclick="Delete" disabled="@device.Online"
+                    title="@(device.Online ? "Device is online — only offline devices can be removed" : "Move to recycle bin")">Remove device</button>
+        </p>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private DeviceDto? device;
+    private string name = "";
+    private string newIp = "";
+    private string vncPassword = "";
+    private string? error;
+    private Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+        _timer = new Timer(async _ =>
+        {
+            try { await InvokeAsync(async () => { await Load(); StateHasChanged(); }); }
+            catch { }
+        }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
+    private async Task Load()
+    {
+        device = await Devices.GetDeviceAsync(Id);
+        if (device != null)
+        {
+            name = device.Name ?? "";
+            vncPassword = device.VncPassword ?? "";
+        }
+    }
+
+    private async Task SaveVncPassword()
+    {
+        try { error = null; await Devices.SetVncPasswordAsync(Id, vncPassword); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task RefreshThumb(int ipId)
+    {
+        try
+        {
+            error = null;
+            var ok = await Devices.RefreshThumbnailAsync(ipId);
+            if (!ok) error = "Could not capture a VNC thumbnail (no VNC server reachable or wrong password).";
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task SaveName()
+    {
+        try { error = null; await Devices.RenameAsync(Id, name); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task ClearName()
+    {
+        name = "";
+        await SaveName();
+    }
+
+    private async Task AddIp()
+    {
+        try { error = null; await Devices.AddIpAsync(Id, newIp); newIp = ""; await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task RemoveIp(int ipId)
+    {
+        try { error = null; await Devices.RemoveIpAsync(Id, ipId); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task ToggleHide()
+    {
+        try { error = null; await Devices.SetHiddenAsync(Id, !device!.IsHidden); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Delete()
+    {
+        try { error = null; await Devices.DeleteAsync(Id); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Restore()
+    {
+        try { error = null; await Devices.RestoreAsync(Id); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Purge()
+    {
+        try { error = null; await Devices.PurgeAsync(Id); Nav.NavigateTo("/recyclebin"); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private static string Fmt(DateTime? t) => t.HasValue ? t.Value.ToLocalTime().ToString("g") : "never";
+
+    public void Dispose() => _timer?.Dispose();
+}

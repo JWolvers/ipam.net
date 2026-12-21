@@ -1,0 +1,95 @@
+# IPAM — Design Document & Requirements Traceability
+
+A self-hosted web app that tracks which IP addresses are assigned to which device,
+with automatic network discovery, VNC screen thumbnails/console, and port scanning.
+
+## Stack & architecture choices
+
+| Decision | Choice | Why |
+|---|---|---|
+| Language / framework | C# / ASP.NET Core **Blazor Web App, Interactive Server render mode**, **.NET 10 (LTS)** | User preference for C#/Blazor; .NET 8 is out of support, so net10.0 |
+| Database | **SQLite via EF Core** (`Microsoft.EntityFrameworkCore.Sqlite`), single file at `DATA_PATH` | Zero-config, perfect for a Docker volume |
+| Real-time UI | Blazor Server circuit + 15 s refresh timers | No separate frontend; live updates after scans |
+| Discovery | `BackgroundService` polling loop (`POLL_INTERVAL_SECONDS`) | Ping sweep + TCP port scan, **no elevated permissions**; ARP-table MAC discovery auto-activates when the host's ARP table is visible (`network_mode: host` or bare-metal) — reading `/proc/net/arp` needs no capabilities |
+| Packaging | Docker image published to **GHCR (`ghcr.io/jwolvers/ipam.net`)** via GitHub Actions on `v*.*.*` tags (`.github/workflows/docker-publish.yml`), mirrored to the Forgejo registry via `.forgejo/workflows/docker-publish.yml`; **or** self-contained single-file publish + systemd (`scripts/publish.sh`, `install/install.sh`). Repo: `github.com/JWolvers/ipam.net` | Both fully unprivileged: `/proc/net/arp` is world-readable, ping uses unprivileged ICMP ping sockets (fallback: setcap'd system `ping`). No `cap_add`/`NET_RAW`/`NET_ADMIN` anywhere. Docker bridge mode lacks the host ARP table → `network_mode: host` (no capabilities, just shared netns) or native install enables MAC auto-discovery |
+| Vendor lookup | Embedded IEEE OUI database (`Resources/oui.csv.gz`, ~424 KB, 40k vendors) | Works fully offline in the container |
+| VNC console | noVNC 1.6.0 vendored in `wwwroot/vendor/novnc`, served through a server-side **WebSocket→TCP bridge** (`/ws/vnc`) | noVNC does the RFB auth in the browser; the bridge only pipes bytes and only to known device IPs |
+| VNC thumbnails | Server-side minimal RFB client (`VncScreenshotService`) → PNG via ImageSharp, stored as BLOB on the IP row, refreshed every 5 min during scans | No browser needed for thumbnails |
+| Admin auth | HMAC-signed cookie (`ipam_admin`) set by a plain HTML login page; state flows into the Blazor circuit via `PersistentComponentState` | Config page is behind `ADMIN_PASSWORD`; mutations guarded in-circuit + cookie-protected JSON API |
+
+## Data model
+
+- `Subnet` — Name, Network (CIDR, unique).
+- `Device` — identity is the normalized **MAC** (unique). Name (null = unnamed/discovered),
+  `VncPassword`, IsHidden, IsDeleted/DeletedAt (recycle bin), LastSeenAt.
+- `DeviceIpAddress` — per-device IP: SubnetId (nullable), Source (Discovered/Manual),
+  `OwnerDeleted` (denormalized for the partial unique index), LastSeenAt,
+  `VncPort`, `Thumbnail` (PNG blob), `ThumbnailAt`, `OpenPorts` (comma-separated).
+- `AppSetting` — key/value store for `vnc_default_password`, `scan_ports`, `vnc_ports`, `http_ports`.
+- DB-level rule: partial unique index `DeviceIpAddresses(IpAddress) WHERE OwnerDeleted = 0`
+  → an IP can never belong to two active devices, even under races.
+
+## Requirements checklist
+
+| # | Requirement (from user) | Implementation | Status |
+|---|---|---|---|
+| 1 | Dashboard: unnamed discovered devices at top | `Home.razor` "Unnamed discovered devices" with inline rename | done |
+| 2 | Dashboard: card per subnet with stats (online count etc.), click → subnet page | `Home.razor` subnet cards → `/subnet/{id}` (`SubnetDetails.razor`) | done |
+| 3 | Dashboard: list of all devices (devices can be in multiple subnets) | `Home.razor` "Devices" table; membership computed per subnet | done |
+| 4 | Subnet page: 4 sections — Unnamed / Online / Offline / Hidden (collapsed) | `SubnetDetails.razor` via `DeviceTable.razor`; Hidden in `<details>` | done |
+| 5 | Unnamed section: easy naming; discovery via ping (+ARP when available) | Ping sweep finds online IPs. If the host ARP table is readable (host network mode / bare metal — no capabilities needed), IPs→MACs auto-create unnamed devices; otherwise online IPs are *unclaimed* and claimed manually (enter MAC/name) or assigned to an existing device. Inline rename forms for unnamed devices | done |
+| 6 | Online = ping polling, named only | `PingService` sweep each interval; online = LastSeenAt within `ONLINE_WINDOW_SECONDS` | done |
+| 7 | Offline = named, seen before, not online now | `SubnetDetails.razor` Offline section | done |
+| 8 | Hidden devices collapsed, named + unnamed | `IsHidden` flag, `<details>` section, Hide/Unhide buttons | done |
+| 9 | Config page behind admin password; add/remove subnets | `/config` gated by `AdminAuthState` + `/login` endpoint; add/remove via `DeviceService` | done |
+| 10 | Discovered devices never auto-named | Discovery only sets Mac/IPs, never Name | done |
+| 11 | Devices identified by MAC | `Device.Mac` unique index; discovery upserts by MAC | done |
+| 12 | Discovered IPs auto added/removed | Changed with req. 5: ping-only discovery can't learn MACs, so online IPs are surfaced as *unclaimed* and claimed manually; ping still updates last-seen automatically | done (changed) |
+| 13 | Edit devices: rename, manual add/remove IPs | `DeviceDetails.razor` + `DeviceService.RenameAsync/AddIpAsync/RemoveIpAsync` | done |
+| 14 | Remove device only if offline | `DeviceService.DeleteAsync` throws if any IP online; UI disables button when online | done |
+| 15 | Recycle bin for removed devices (restore / purge) | `IsDeleted` + `/recyclebin` page; restore re-checks IP conflicts | done |
+| 16 | Same IP on two devices at once impossible | App-level check (`IpConflictException`) + partial unique DB index | done |
+| 17 | Docker container | `Dockerfile` + `docker-compose.yml` (caps, volume, host-network note) | done |
+| 18 | C# / Blazor | Blazor Server, .NET 10 | done |
+| 19 | Show manufacturer from MAC | Embedded IEEE OUI DB → `OuiLookupService`, shown in all device tables + device page | done |
+| 20 | VNC thumbnails of devices running a VNC server | Port scan detects VNC ports (configurable `vnc_ports`); `VncScreenshotService` captures RFB framebuffer → PNG every 5 min; thumbnails in device tables + device page | done |
+| 21 | Live VNC console (noVNC) | `/console/{ipId}` page + vendored noVNC + `/ws/vnc` WebSocket bridge (device IPs only) | done |
+| 22 | Per-device VNC password + default VNC password in config | `Device.VncPassword` (device page) + `AppSetting vnc_default_password` (config page); device-specific wins | done |
+| 23 | Scan other common ports | `PortScanService` over configurable `scan_ports`; open ports stored per IP and shown as badges | done |
+| 24 | HTTP(S) button opening an iframe preview | `WebPreview.razor` (`/web/{ipId}`) embeds `http(s)://ip:httpPort` in an iframe; Web button on device tables/pages when an `http_ports` port is open | done |
+| 25 | Config settings for scan / VNC / HTTP ports | Config page inputs for `scan_ports`, `vnc_ports`, `http_ports` (comma lists, ranges `5900-5905` allowed) | done |
+
+## Discovery pipeline (per scan) — unprivileged
+
+1. Candidate IPs = all hosts of all configured subnets + all known device IPs.
+2. Parallel ping sweep → online set (persisted to `AppSettings.last_online_ips` for the UI).
+3. ARP table read (`/proc/net/arp` / `arp -a` / `ip neigh` — no capabilities needed) → IP→MAC for online
+   IPs in subnets. Works fully when the app shares the host network namespace (`network_mode: host`,
+   still unprivileged) or runs on the host; in bridge mode the table is near-empty and discovery
+   falls back to ping-only.
+4. `ApplyDiscoveredAsync`: upsert devices by MAC (never auto-named) + discovered IP rows; auto-remove
+   vanished discovered IPs; update `LastSeenAt`. Online IPs with no MAC/device → *unclaimed* list
+   (claim with MAC/name in the UI, or assign to an existing device).
+5. For online device IPs: TCP port scan over `scan_ports` → `OpenPorts`; `VncPort` = first open port in `vnc_ports`.
+6. For online IPs with a VNC port and a stale (>5 min) thumbnail: capture RFB framebuffer → PNG (cap 8 per scan, 4 parallel, 6 s timeout each).
+
+## HTTP API (admin cookie required)
+
+- `POST /admin/api/subnets` `{"name","network"}` / `DELETE /admin/api/subnets/{id}` / `POST /admin/api/scan`
+- `GET /thumbnail/{ipId}` — PNG thumbnail; `GET /api/vncinfo/{ipId}` — console connection info;
+  `POST /api/vnc/refresh/{ipId}` — capture thumbnail now; `GET /ws/vnc?ipId=` — VNC WebSocket bridge.
+
+## Configuration (env)
+
+`ADMIN_PASSWORD`, `ADMIN_SECRET`, `DATA_PATH`, `POLL_INTERVAL_SECONDS`, `ONLINE_WINDOW_SECONDS`.
+Port lists and the default VNC password are stored in the DB via the Config page.
+
+## Known limitations
+
+- MAC auto-discovery needs the machine's real ARP table: native install (recommended) or Docker
+  `network_mode: host` (no capabilities). Bridge mode: ping alone can't reveal MACs (L3 vs L2) —
+  online IPs are claimed manually; everything stays unprivileged.
+- Unprivileged ping needs `net.ipv4.ping_group_range` to cover the app user, or a setcap'd `ping`
+  binary (automatic fallback in `PingService`).
+- HTTP iframe preview fails on sites that send `X-Frame-Options`/CSP `frame-ancestors` (fallback: "Open in new tab").
+- Schema changes are handled by `EnsureCreated` + lightweight `ALTER TABLE` migrations in `Program.cs`.

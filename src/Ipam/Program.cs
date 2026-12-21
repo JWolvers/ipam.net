@@ -1,0 +1,174 @@
+using System.Net.WebSockets;
+using System.Net.Sockets;
+using Ipam.Components;
+using Ipam.Data;
+using Ipam.Services;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var settings = new IpamSettings
+{
+    DataPath = builder.Configuration["DATA_PATH"] ?? Path.Combine(builder.Environment.ContentRootPath, "ipam.db"),
+    AdminPassword = builder.Configuration["ADMIN_PASSWORD"] ?? "admin",
+    AdminSecret = builder.Configuration["ADMIN_SECRET"] ?? "ipam-dev-secret-change-me",
+    PollIntervalSeconds = int.TryParse(builder.Configuration["POLL_INTERVAL_SECONDS"], out var p) && p >= 5 ? p : 30,
+    OnlineWindowSeconds = int.TryParse(builder.Configuration["ONLINE_WINDOW_SECONDS"], out var w) && w > 0 ? w : 120,
+};
+builder.Services.AddSingleton(settings);
+
+var dbDir = Path.GetDirectoryName(Path.GetFullPath(settings.DataPath));
+if (!string.IsNullOrEmpty(dbDir)) Directory.CreateDirectory(dbDir);
+
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddAntiforgery();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddDbContext<IpamDbContext>(o => o.UseSqlite($"Data Source={settings.DataPath}"));
+
+builder.Services.AddScoped<DeviceService>();
+builder.Services.AddScoped<AdminAuthState>();
+builder.Services.AddSingleton<PingService>();
+builder.Services.AddSingleton<ArpTableService>();
+builder.Services.AddSingleton<OuiLookupService>();
+builder.Services.AddSingleton<PortScanService>();
+builder.Services.AddSingleton<VncScreenshotService>();
+builder.Services.AddSingleton<DiscoveryCoordinator>();
+builder.Services.AddHostedService<DiscoveryService>();
+
+var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
+    db.Database.EnsureCreated();
+    // Lightweight schema upgrades for databases created by older versions.
+    EnsureColumn(db, "Devices", "VncPassword", "TEXT NULL");
+    EnsureColumn(db, "DeviceIpAddresses", "VncPort", "INTEGER NULL");
+    EnsureColumn(db, "DeviceIpAddresses", "Thumbnail", "BLOB NULL");
+    EnsureColumn(db, "DeviceIpAddresses", "ThumbnailAt", "TEXT NULL");
+    EnsureColumn(db, "DeviceIpAddresses", "OpenPorts", "TEXT NULL");
+    db.Database.ExecuteSqlRaw(
+        "CREATE TABLE IF NOT EXISTS AppSettings (" +
+        "Id INTEGER NOT NULL CONSTRAINT PK_AppSettings PRIMARY KEY AUTOINCREMENT, " +
+        "Key TEXT NOT NULL, Value TEXT NOT NULL);");
+    db.Database.ExecuteSqlRaw(
+        "CREATE UNIQUE INDEX IF NOT EXISTS IX_AppSettings_Key ON AppSettings(Key);");
+    // Enforces "one IP on one active device" at the database level.
+    db.Database.ExecuteSqlRaw(
+        "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeviceIpAddresses_Ip_Active ON DeviceIpAddresses(IpAddress) WHERE OwnerDeleted = 0;");
+}
+
+app.UseStaticFiles();
+app.UseAntiforgery();
+app.UseWebSockets();
+
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+app.MapAdminEndpoints();
+
+// VNC thumbnail image for a device IP.
+app.MapGet("/thumbnail/{ipId:int}", async (int ipId, HttpContext ctx) =>
+{
+    using var scope = ctx.RequestServices.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
+    var row = await db.DeviceIpAddresses.FirstOrDefaultAsync(i => i.Id == ipId);
+    if (row?.Thumbnail == null) return Results.NotFound();
+    return Results.File(row.Thumbnail, "image/png");
+});
+
+// Connection info for the noVNC console page (effective VNC password included).
+app.MapGet("/api/vncinfo/{ipId:int}", async (int ipId, HttpContext ctx) =>
+{
+    using var scope = ctx.RequestServices.CreateScope();
+    var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
+    var info = await svc.GetVncConsoleInfoAsync(ipId);
+    return info == null ? Results.NotFound() : Results.Ok(info);
+});
+
+// Capture a fresh VNC thumbnail immediately.
+app.MapPost("/api/vnc/refresh/{ipId:int}", async (int ipId, HttpContext ctx) =>
+{
+    using var scope = ctx.RequestServices.CreateScope();
+    var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
+    var ok = await svc.RefreshThumbnailAsync(ipId);
+    return Results.Ok(new { ok });
+});
+
+// WebSocket <-> TCP bridge so noVNC (in the browser) can speak RFB to the device's VNC server.
+// Only IPs that belong to a known (non-deleted) device are allowed.
+app.Map("/ws/vnc", async (HttpContext ctx) =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest || !int.TryParse(ctx.Request.Query["ipId"], out var ipId))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+        return;
+    }
+
+    string ip;
+    int port;
+    using (var scope = ctx.RequestServices.CreateScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
+        var row = await db.DeviceIpAddresses.Include(i => i.Device).FirstOrDefaultAsync(i => i.Id == ipId);
+        if (row == null || row.Device.IsDeleted)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        ip = row.IpAddress;
+        port = row.VncPort ?? 5900;
+    }
+
+    var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+    using var tcp = new TcpClient();
+    try
+    {
+        await tcp.ConnectAsync(ip, port, ctx.RequestAborted);
+    }
+    catch
+    {
+        await ws.CloseAsync(WebSocketCloseStatus.InternalServerError, "cannot reach VNC server", CancellationToken.None);
+        return;
+    }
+
+    var stream = tcp.GetStream();
+    var ct = ctx.RequestAborted;
+    var toDevice = PumpWsToStream(ws, stream, ct);
+    var toBrowser = PumpStreamToWs(stream, ws, ct);
+    await Task.WhenAny(toDevice, toBrowser);
+    try { await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None); } catch { }
+});
+
+app.Run();
+
+#pragma warning disable EF1002 // table/column names are hardcoded constants, not user input
+static void EnsureColumn(IpamDbContext db, string table, string column, string type)
+{
+    var cols = db.Database
+        .SqlQueryRaw<string>($"SELECT name AS Value FROM pragma_table_info('{table}')")
+        .ToList();
+    if (!cols.Contains(column))
+        db.Database.ExecuteSqlRaw($"ALTER TABLE {table} ADD COLUMN {column} {type};");
+}
+#pragma warning restore EF1002
+
+static async Task PumpWsToStream(WebSocket ws, NetworkStream stream, CancellationToken ct)
+{
+    var buf = new byte[16384];
+    while (true)
+    {
+        var res = await ws.ReceiveAsync(buf, ct);
+        if (res.MessageType == WebSocketMessageType.Close) return;
+        await stream.WriteAsync(buf.AsMemory(0, res.Count), ct);
+    }
+}
+
+static async Task PumpStreamToWs(NetworkStream stream, WebSocket ws, CancellationToken ct)
+{
+    var buf = new byte[16384];
+    while (true)
+    {
+        int n = await stream.ReadAsync(buf, ct);
+        if (n == 0) return;
+        await ws.SendAsync(buf.AsMemory(0, n), WebSocketMessageType.Binary, true, ct);
+    }
+}

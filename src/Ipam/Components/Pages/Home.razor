@@ -1,0 +1,247 @@
+@page "/"
+@inject DeviceService Devices
+@inject NavigationManager Nav
+@implements IDisposable
+
+<PageTitle>Dashboard</PageTitle>
+
+<h1>Dashboard</h1>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="alert">@error</div>
+}
+
+<h2>Add device manually</h2>
+<form class="inline" @onsubmit:preventDefault="true" @onsubmit="AddDevice">
+    <input type="text" @bind="newMac" placeholder="MAC (required, e.g. AA:BB:CC:DD:EE:FF)" />
+    <input type="text" @bind="newName" placeholder="Name (optional)" />
+    <input type="text" @bind="newIp" placeholder="IP (optional)" />
+    <button class="btn primary" type="submit">Add device</button>
+</form>
+
+<h2>Unnamed discovered devices</h2>
+@if (model == null)
+{
+    <p class="muted">Loading…</p>
+}
+else if (model.UnnamedDevices.Count == 0)
+{
+    <p class="muted">None — every discovered device has been named.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr><th>Assign name</th><th>MAC</th><th>Vendor</th><th>IP addresses</th><th>Last seen</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var d in model.UnnamedDevices)
+        {
+            <tr>
+                <td>
+                    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => Rename(d.Id)">
+                        <input type="text" @bind="rename[d.Id]" placeholder="name this device" />
+                        <button class="btn small primary" type="submit">Save</button>
+                    </form>
+                </td>
+                <td><code>@d.Mac</code></td>
+                <td>@(d.Vendor ?? "—")</td>
+                <td>@IpChips(d)</td>
+                <td>@Fmt(d.LastSeenAt)</td>
+                <td><a class="btn small" href="/device/@d.Id">Edit</a></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+<h2>Discovered online IPs (not assigned to any device)</h2>
+@if (model == null) { }
+else if (model.UnclaimedIps.Count == 0)
+{
+    <p class="muted">None right now — ping discovery found no unclaimed online IPs in the configured subnets.</p>
+}
+else
+{
+    <table class="table">
+        <thead><tr><th>IP</th><th>Create new device</th><th>…or assign to existing</th></tr></thead>
+        <tbody>
+        @foreach (var ip in model.UnclaimedIps)
+        {
+            <tr>
+                <td><code>@ip</code></td>
+                <td>
+                    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(ip)">
+                        <input type="text" @bind="claimMac[ip]" placeholder="MAC (required)" />
+                        <input type="text" @bind="claimName[ip]" placeholder="Name (optional)" />
+                        <button class="btn small primary" type="submit">Create device</button>
+                    </form>
+                </td>
+                <td>
+                    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(ip)">
+                        <select @bind="claimDev[ip]">
+                            <option value="0">— choose device —</option>
+                            @foreach (var d in model.Devices)
+                            {
+                                <option value="@d.Id">@(string.IsNullOrWhiteSpace(d.Name) ? d.Mac : d.Name)</option>
+                            }
+                        </select>
+                        <button class="btn small" type="submit">Assign IP</button>
+                    </form>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+<h2>Subnets</h2>
+@if (model == null) { }
+else if (model.SubnetStats.Count == 0)
+{
+    <p class="muted">No subnets configured yet — <a href="/config">add one in Configuration</a>.</p>
+}
+else
+{
+    <div class="cards">
+    @foreach (var s in model.SubnetStats)
+    {
+        <div class="card" @onclick="() => Open(s)">
+            <div class="card-title">@s.Name</div>
+            <div class="card-cidr"><code>@s.Network</code></div>
+            <div>
+                <span class="badge online">@s.OnlineCount online</span>
+                <span class="badge">@s.DeviceCount devices</span>
+                @if (s.UnnamedCount > 0)
+                {
+                    <span class="badge warn">@s.UnnamedCount unnamed</span>
+                }
+                @if (s.UnclaimedCount > 0)
+                {
+                    <span class="badge warn">@s.UnclaimedCount unclaimed IPs</span>
+                }
+            </div>
+        </div>
+    }
+    </div>
+}
+
+<h2>Devices</h2>
+@if (model == null) { }
+else if (model.Devices.Count == 0)
+{
+    <p class="muted">No devices yet. Discovery runs automatically against the configured subnets.</p>
+}
+else
+{
+    <table class="table">
+        <thead><tr><th>Name</th><th>MAC</th><th>Vendor</th><th>IP addresses</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var d in model.Devices)
+        {
+            <tr>
+                <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)</td>
+                <td><code>@d.Mac</code></td>
+                <td>@(d.Vendor ?? "—")</td>
+                <td>@IpChips(d)</td>
+                <td>@Fmt(d.LastSeenAt)</td>
+                <td>@StatusBadge(d)</td>
+                <td><a class="btn small" href="/device/@d.Id">Edit</a></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    private DashboardModel? model;
+    private Dictionary<int, string> rename = new();
+    private Dictionary<string, string> claimMac = new();
+    private Dictionary<string, string> claimName = new();
+    private Dictionary<string, int> claimDev = new();
+    private string newMac = "";
+    private string newName = "";
+    private string newIp = "";
+    private string? error;
+    private Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+        _timer = new Timer(async _ =>
+        {
+            try { await InvokeAsync(async () => { await Load(); StateHasChanged(); }); }
+            catch { }
+        }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
+    private async Task Load()
+    {
+        model = await Devices.GetDashboardAsync();
+        rename = model.UnnamedDevices.ToDictionary(d => d.Id, d => d.Name ?? "");
+        claimMac = model.UnclaimedIps.ToDictionary(ip => ip, _ => "");
+        claimName = model.UnclaimedIps.ToDictionary(ip => ip, _ => "");
+        claimDev = model.UnclaimedIps.ToDictionary(ip => ip, _ => 0);
+    }
+
+    private async Task AddDevice()
+    {
+        try
+        {
+            error = null;
+            await Devices.CreateDeviceAsync(newMac, newName, newIp);
+            newMac = newName = newIp = "";
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task CreateFromIp(string ip)
+    {
+        try
+        {
+            error = null;
+            await Devices.CreateDeviceAsync(claimMac[ip], claimName[ip], ip);
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task AssignIp(string ip)
+    {
+        try
+        {
+            error = null;
+            var devId = claimDev[ip];
+            if (devId == 0) { error = "Choose a device first."; return; }
+            await Devices.AddIpAsync(devId, ip);
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private void Open(SubnetStatDto s) => Nav.NavigateTo("/subnet/" + s.Id);
+
+    private async Task Rename(int id)
+    {
+        try
+        {
+            error = null;
+            await Devices.RenameAsync(id, rename.TryGetValue(id, out var n) ? n : null);
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private static MarkupString IpChips(DeviceDto d) => new(string.Join(" ",
+        d.IpAddresses.Select(i => $"<span class=\"ipchip {(i.Online ? "online" : "offline")}\">{i.IpAddress}</span>")));
+
+    private static MarkupString StatusBadge(DeviceDto d) => new(d.Online
+        ? "<span class=\"badge online\">online</span>"
+        : "<span class=\"badge offline\">offline</span>");
+
+    private static string Fmt(DateTime? t) => t.HasValue ? t.Value.ToLocalTime().ToString("g") : "never";
+
+    public void Dispose() => _timer?.Dispose();
+}

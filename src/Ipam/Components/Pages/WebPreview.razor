@@ -1,0 +1,31 @@
+@page "/web/{IpId:int}"
+@inject DeviceService Devices
+
+<PageTitle>Web preview</PageTitle>
+
+@if (info == null)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <h1>Web — @info.Url</h1>
+    <p>
+        <a class="btn small" href="/device/@info.DeviceId">Back to device</a>
+        <a class="btn small" href="@info.Url" target="_blank" rel="noopener">Open in new tab</a>
+    </p>
+    <iframe src="@info.Url" title="device web interface"
+            style="width:100%; height:80vh; border:1px solid var(--border); border-radius:8px; background:#fff;"></iframe>
+    <p class="muted">If the frame stays blank, the device's web page sends X-Frame-Options/CSP headers that block embedding — use "Open in new tab".</p>
+}
+
+@code {
+    [Parameter] public int IpId { get; set; }
+
+    private WebInfo? info;
+
+    protected override async Task OnInitializedAsync()
+    {
+        info = await Devices.GetWebInfoAsync(IpId);
+    }
+}

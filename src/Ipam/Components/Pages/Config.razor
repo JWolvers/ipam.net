@@ -1,0 +1,171 @@
+@page "/config"
+@inject AdminAuthState Auth
+@inject DeviceService Devices
+@inject IpamSettings Settings
+@implements IDisposable
+
+<PageTitle>Configuration</PageTitle>
+
+<h1>Configuration</h1>
+
+@if (!authed)
+{
+    <p class="muted">This page is protected by the admin password.</p>
+    <p><a class="btn primary" href="/login">Sign in as admin</a></p>
+}
+else
+{
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <div class="alert">@error</div>
+    }
+
+    <h2>Subnets</h2>
+    @if (subnets == null)
+    {
+        <p class="muted">Loading…</p>
+    }
+    else if (subnets.Count == 0)
+    {
+        <p class="muted">No subnets yet.</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Name</th><th>Network (CIDR)</th><th>Created</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var s in subnets)
+            {
+                <tr>
+                    <td>@s.Name</td>
+                    <td><code>@s.Network</code></td>
+                    <td>@s.CreatedAt.ToLocalTime().ToString("g")</td>
+                    <td><button class="btn small danger" @onclick="() => Remove(s.Id)" title="Remove subnet (device IPs are kept)">Remove</button></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+
+    <h2>Add subnet</h2>
+    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="Add">
+        <input type="text" @bind="name" placeholder="Name (e.g. Home LAN)" />
+        <input type="text" @bind="network" placeholder="CIDR (e.g. 192.168.1.0/24)" />
+        <button class="btn primary" type="submit">Add</button>
+    </form>
+    <p class="muted">The app ping-sweeps every host of each subnet; online IPs that belong to no device can be claimed from the subnet page. No elevated permissions needed in Docker.</p>
+
+    <h2>Port scanning</h2>
+    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SavePorts" style="align-items:flex-start;">
+        <div>
+            <div><label>Ports to scan (comma list, ranges ok: 5900-5905)</label></div>
+            <input type="text" @bind="scanPorts" style="width:420px;" />
+        </div>
+        <div>
+            <div><label>VNC ports</label></div>
+            <input type="text" @bind="vncPorts" style="width:200px;" />
+        </div>
+        <div>
+            <div><label>HTTP(S) ports</label></div>
+            <input type="text" @bind="httpPorts" style="width:260px;" />
+        </div>
+        <button class="btn" type="submit">Save</button>
+    </form>
+    <p class="muted">Devices with an open port from the HTTP(S) list get a "Web" button that embeds the page in an iframe; ports from the VNC list get a thumbnail + console button.</p>
+
+    <h2>Default VNC password</h2>
+    <form class="inline" @onsubmit:preventDefault="true" @onsubmit="SaveDefaultVncPassword">
+        <input type="password" @bind="defaultVncPassword" placeholder="used when a device has no password of its own" />
+        <button class="btn" type="submit">Save</button>
+    </form>
+    <p class="muted">Used for VNC thumbnails and the live console. Devices running a VNC server (ports 5900–5905) are detected automatically during scans.</p>
+
+    <h2>Settings</h2>
+    <table class="kv">
+        <tr><td>Poll interval</td><td>@Settings.PollIntervalSeconds s</td></tr>
+        <tr><td>Online window</td><td>@Settings.OnlineWindowSeconds s (a device counts as online if pinged within this window)</td></tr>
+        <tr><td>Database</td><td><code>@Settings.DataPath</code></td></tr>
+    </table>
+
+    <p><a class="btn" href="/logout">Sign out</a></p>
+}
+
+@code {
+    private bool authed;
+    private List<Subnet>? subnets;
+    private string name = "";
+    private string network = "";
+    private string defaultVncPassword = "";
+    private string scanPorts = DeviceService.DefaultScanPorts;
+    private string vncPorts = DeviceService.DefaultVncPorts;
+    private string httpPorts = DeviceService.DefaultHttpPorts;
+    private string? error;
+    private Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.Resolve();
+        authed = Auth.IsAuthed;
+        if (authed)
+        {
+            await Load();
+            _timer = new Timer(async _ =>
+            {
+                try { await InvokeAsync(async () => { await Load(); StateHasChanged(); }); }
+                catch { }
+            }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+        }
+    }
+
+    private async Task Load()
+    {
+        subnets = await Devices.GetSubnetsAsync();
+        defaultVncPassword = await Devices.GetSettingAsync(DeviceService.DefaultVncPasswordKey) ?? "";
+        scanPorts = await Devices.GetSettingAsync(DeviceService.ScanPortsKey) ?? DeviceService.DefaultScanPorts;
+        vncPorts = await Devices.GetSettingAsync(DeviceService.VncPortsKey) ?? DeviceService.DefaultVncPorts;
+        httpPorts = await Devices.GetSettingAsync(DeviceService.HttpPortsKey) ?? DeviceService.DefaultHttpPorts;
+    }
+
+    private async Task SavePorts()
+    {
+        try
+        {
+            error = null;
+            if (Ports.Parse(scanPorts).Count == 0) throw new InvalidOperationException("Scan port list is empty or invalid.");
+            if (Ports.Parse(vncPorts).Count == 0) throw new InvalidOperationException("VNC port list is empty or invalid.");
+            if (Ports.Parse(httpPorts).Count == 0) throw new InvalidOperationException("HTTP port list is empty or invalid.");
+            await Devices.SetSettingAsync(DeviceService.ScanPortsKey, scanPorts);
+            await Devices.SetSettingAsync(DeviceService.VncPortsKey, vncPorts);
+            await Devices.SetSettingAsync(DeviceService.HttpPortsKey, httpPorts);
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task SaveDefaultVncPassword()
+    {
+        try { error = null; await Devices.SetSettingAsync(DeviceService.DefaultVncPasswordKey, defaultVncPassword); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Add()
+    {
+        try
+        {
+            error = null;
+            await Devices.AddSubnetAsync(name, network);
+            name = "";
+            network = "";
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Remove(int id)
+    {
+        try { error = null; await Devices.RemoveSubnetAsync(id); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

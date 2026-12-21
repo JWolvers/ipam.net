@@ -1,0 +1,100 @@
+namespace Ipam.Services;
+
+/// <summary>
+/// HTTP endpoints: admin login/logout pages (plain HTML form posts) plus a small
+/// cookie-protected JSON API (used by scripts/tests and the "scan now" flow).
+/// </summary>
+public static class AdminApi
+{
+    public record SubnetInput(string Name, string Network);
+
+    public static void MapAdminEndpoints(this WebApplication app)
+    {
+        app.MapGet("/login", (HttpContext ctx, IpamSettings settings) =>
+        {
+            if (AdminAuth.IsAuthed(ctx.Request, settings))
+                return Results.Redirect("/config");
+
+            var error = ctx.Request.Query["error"] == "1"
+                ? "<p class='alert'>Wrong password.</p>"
+                : "";
+            return Results.Content(
+                "<!DOCTYPE html><html><head><meta charset='utf-8'><link rel='stylesheet' href='/app.css'><title>IPAM sign in</title></head>" +
+                "<body class='login'><form method='post' action='/login'><h1>IPAM admin</h1>" + error +
+                "<input type='password' name='password' placeholder='Admin password' autofocus required>" +
+                "<button class='btn primary' type='submit'>Sign in</button></form></body></html>",
+                "text/html");
+        });
+
+        app.MapPost("/login", async (HttpContext ctx, IpamSettings settings) =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            if (form["password"] == settings.AdminPassword)
+            {
+                AdminAuth.SignIn(ctx, settings);
+                return Results.Redirect("/config");
+            }
+            return Results.Redirect("/login?error=1");
+        });
+
+        app.MapGet("/logout", (HttpContext ctx) =>
+        {
+            AdminAuth.SignOut(ctx);
+            return Results.Redirect("/");
+        });
+
+        app.MapPost("/admin/api/subnets", async (HttpContext ctx, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            var body = await ctx.Request.ReadFromJsonAsync<SubnetInput>();
+            if (body == null) return Results.BadRequest(new { error = "Invalid body." });
+            try
+            {
+                using var scope = ctx.RequestServices.CreateScope();
+                var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
+                var subnet = await svc.AddSubnetAsync(body.Name, body.Network);
+                return Results.Ok(new { subnet.Id, subnet.Name, subnet.Network });
+            }
+            catch (Exception ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
+        app.MapDelete("/admin/api/subnets/{id:int}", async (HttpContext ctx, int id, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            try
+            {
+                using var scope = ctx.RequestServices.CreateScope();
+                var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
+                await svc.RemoveSubnetAsync(id);
+                return Results.Ok(new { ok = true });
+            }
+            catch (Exception ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
+        app.MapPost("/admin/api/scan", async (HttpContext ctx, IpamSettings settings) =>
+        {
+            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
+            var coordinator = ctx.RequestServices.GetRequiredService<DiscoveryCoordinator>();
+            try
+            {
+                await coordinator.RunScanAsync(ctx.RequestAborted);
+                return Results.Ok(new
+                {
+                    coordinator.Info.LastScanAt,
+                    coordinator.Info.LastScanMs,
+                    coordinator.Info.LastOnline
+                });
+            }
+            catch (Exception ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+    }
+}
