@@ -23,25 +23,37 @@ else
         {
             <button class="btn small" @onclick="Disconnect">Disconnect</button>
         }
+        else
+        {
+            <button class="btn small primary" @onclick="() => showLogin = true">Connect…</button>
+        }
         @if (!string.IsNullOrEmpty(error))
         {
             <span class="badge offline">@error</span>
         }
     </p>
 
-    @if (!connected)
-    {
-        <form class="card-form" style="max-width:460px;" @onsubmit:preventDefault="true" @onsubmit="Connect">
-            <input type="text" @bind="username" placeholder="username (required)" />
-            <input type="password" @bind="password" placeholder="password" />
-            <textarea @bind="privateKey" placeholder="private key (PEM/OpenSSH, optional — used instead of password when set)" rows="4" style="width:100%; font-family:monospace; font-size:12px;"></textarea>
-            <label><input type="checkbox" @bind="remember" /> remember me on this browser</label>
-            <div><button class="btn primary" type="submit">Connect</button></div>
-        </form>
-        <p class="muted">Credentials are sent to the server only for this live session (in-memory, never stored) and "remember me" keeps them in this browser's localStorage only (key <code>ipam.ssh.@IpId</code>).</p>
-    }
-
     <div id="ssh-term" style="width:100%; height:70vh; background:#000; border:1px solid var(--border); border-radius:8px; padding:4px;"></div>
+
+    @if (showLogin)
+    {
+        <div class="modal-overlay" @onclick="() => showLogin = false">
+            <div class="modal" @onclick:stopPropagation="true">
+                <h2>SSH login — @target.IpAddress:@target.Port</h2>
+                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="Connect">
+                    <input type="text" @bind="username" placeholder="username (required)" autofocus />
+                    <input type="password" @bind="password" placeholder="password" />
+                    <textarea @bind="privateKey" placeholder="private key (PEM/OpenSSH, optional — used instead of password when set)" rows="4" style="width:100%; font-family:monospace; font-size:12px;"></textarea>
+                    <label><input type="checkbox" @bind="remember" /> remember me on this browser</label>
+                    <div class="card-actions">
+                        <button class="btn primary" type="submit">Connect</button>
+                        <button class="btn" type="button" @onclick="() => showLogin = false">Cancel</button>
+                    </div>
+                </form>
+                <p class="muted">Credentials are sent to the server only for this live session (in-memory, never stored) and "remember me" keeps them in this browser's localStorage only (key <code>ipam.ssh.@IpId</code>).</p>
+            </div>
+        </div>
+    }
 }
 
 @code {
@@ -54,6 +66,7 @@ else
     private string privateKey = "";
     private bool remember;
     private bool connected;
+    private bool showLogin;
     private string? error;
     private string StoreKey => "ipam.ssh." + IpId;
 
@@ -61,6 +74,7 @@ else
     {
         target = await Devices.GetConsoleTargetAsync(IpId, "ssh");
         loaded = true;
+        showLogin = target != null; // open the login popup right away
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -97,6 +111,7 @@ else
             var term = await module.InvokeAsync<IJSObjectReference>("connect", "ssh-term", wsUrl,
                 new { username, password, privateKey, cols = 100, rows = 30 });
             connected = true;
+            showLogin = false;
         }
         catch (Exception ex) { error = ex.Message; }
     }

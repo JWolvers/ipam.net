@@ -22,24 +22,36 @@ else
         {
             <button class="btn small" @onclick="Reconnect">Reconnect</button>
         }
+        else
+        {
+            <button class="btn small primary" @onclick="() => showLogin = true">Connect…</button>
+        }
         @if (!string.IsNullOrEmpty(error))
         {
             <span class="badge offline">@error</span>
         }
     </p>
 
-    @if (!connected)
-    {
-        <form class="inline" @onsubmit:preventDefault="true" @onsubmit="Connect">
-            <input type="password" @bind="password" placeholder="VNC password (only if the server requires one)" style="width:280px;" />
-            <label><input type="checkbox" @bind="remember" /> remember me on this browser</label>
-            <button class="btn primary" type="submit">Connect</button>
-        </form>
-        <p class="muted">The password is used only inside your browser for the RFB handshake — never sent to or stored by this server. "Remember me" keeps it in this browser's localStorage only (key <code>ipam.vnc.@IpId</code>).</p>
-        <p class="muted">Your browser connects through this server's <code>/ws/vnc</code> WebSocket bridge, which pipes raw bytes to <code>@target.IpAddress:@target.Port</code>. The bridge only allows IPs of known devices.</p>
-    }
-
     <div id="vnc-screen" style="width:100%; height:75vh; background:#000; border:1px solid var(--border); border-radius:8px;"></div>
+
+    @if (showLogin)
+    {
+        <div class="modal-overlay" @onclick="() => showLogin = false">
+            <div class="modal" @onclick:stopPropagation="true">
+                <h2>VNC login — @target.IpAddress:@target.Port</h2>
+                <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="Connect">
+                    <input type="password" @bind="password" placeholder="VNC password (only if the server requires one)" autofocus />
+                    <label><input type="checkbox" @bind="remember" /> remember me on this browser</label>
+                    <div class="card-actions">
+                        <button class="btn primary" type="submit">Connect</button>
+                        <button class="btn" type="button" @onclick="() => showLogin = false">Cancel</button>
+                    </div>
+                </form>
+                <p class="muted">The password is used only inside your browser for the RFB handshake — never sent to or stored by this server. "Remember me" keeps it in this browser's localStorage only (key <code>ipam.vnc.@IpId</code>).</p>
+                <p class="muted">Your browser connects through this server's <code>/ws/vnc</code> WebSocket bridge, which pipes raw bytes to the device. The bridge only allows IPs of known devices.</p>
+            </div>
+        </div>
+    }
 }
 
 @code {
@@ -50,6 +62,7 @@ else
     private string password = "";
     private bool remember;
     private bool connected;
+    private bool showLogin;
     private string? error;
     private string StoreKey => "ipam.vnc." + IpId;
 
@@ -57,6 +70,7 @@ else
     {
         target = await Devices.GetConsoleTargetAsync(IpId, "vnc");
         loaded = true;
+        showLogin = target != null; // open the login popup right away
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -85,6 +99,7 @@ else
             var wsUrl = Nav.BaseUri.Replace("http://", "ws://").Replace("https://", "wss://") + "ws/vnc?ipId=" + IpId;
             await module.InvokeVoidAsync("connect", "vnc-screen", wsUrl, password);
             connected = true;
+            showLogin = false;
         }
         catch (Exception ex) { error = ex.Message; }
     }
