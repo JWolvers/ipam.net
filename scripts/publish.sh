@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Builds self-contained single-file binaries for the common platforms into artifacts/.
-# Each artifact is one file you can copy to a machine and run directly (no .NET install needed).
+#
+# Each release asset is a tar.gz (artifacts/ipam-<rid>.tar.gz) containing the whole publish
+# output: the single-file executable PLUS Ipam.staticwebassets.endpoints.json and wwwroot/.
+# Those sidecar files are NOT bundled into the single file, but MapStaticAssets() needs the
+# manifest next to the executable at runtime — shipping only the bare binary makes the app
+# crash on startup (and static files 404 without the manifest).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,5 +16,7 @@ for rid in $RIDS; do
   dotnet publish src/Ipam/Ipam.csproj -c Release -r "$rid" --self-contained true \
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
     -o "artifacts/$rid"
+  (cd "artifacts/$rid" && tar --exclude='*.pdb' -czf "../ipam-$rid.tar.gz" .)
 done
-echo "Done. Artifacts in artifacts/<rid>/ (look for the 'Ipam' executable / Ipam.exe)."
+echo "Done. Release assets: artifacts/ipam-<rid>.tar.gz (extract next to where you run the app)."
+echo "Raw publish dirs are in artifacts/<rid>/ (look for the 'Ipam' executable / Ipam.exe)."

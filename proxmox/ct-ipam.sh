@@ -97,7 +97,7 @@ if [ -z "$CT_STORAGE" ]; then
 fi
 
 # Unprivileged ping inside the container (ping sockets) — widen the host range once.
-sysctl -w net.ipv4.ping_group_range="0 2147483647" >/dev/null
+sysctl -w net.ipv4.ping_group_range="0 65534" >/dev/null
 
 echo "==> Ensuring a Debian container template (13 preferred, 12 fallback)"
 pveam update >/dev/null 2>&1 || true

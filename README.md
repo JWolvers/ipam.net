@@ -37,8 +37,8 @@ ipam-update --beta     # latest beta release
 
 ```bash
 git clone https://github.com/JWolvers/ipam.net.git && cd ipam.net
-./scripts/publish.sh                       # builds one self-contained file per platform into artifacts/
-sudo ./install/install.sh artifacts/linux-x64/Ipam "your-admin-password"
+./scripts/publish.sh                       # builds self-contained bundles into artifacts/ipam-<rid>.tar.gz
+sudo ./install/install.sh artifacts/ipam-linux-x64.tar.gz "your-admin-password"
 # -> installs to /opt/ipam, writes /etc/ipam.env, enables ipam.service; open http://localhost:8080
 ```
 
@@ -121,8 +121,8 @@ subnet pages — claim them there by entering the device's MAC (and optional nam
 the IP to an existing device. Devices can also be added manually from the dashboard.
 
 On a plain Linux host, unprivileged ping needs the sysctl
-`net.ipv4.ping_group_range="0 2147483647"` to cover the app user
-(`sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"`, once; the Proxmox installer does this).
+`net.ipv4.ping_group_range="0 65534"` to cover the app user
+(`sudo sysctl -w net.ipv4.ping_group_range="0 65534"`, once; the Proxmox installer does this).
 
 ## Configuration (environment variables)
 

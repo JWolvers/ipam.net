@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 # Run as an unprivileged user. Reading /proc/net/arp and unprivileged ping need no
 # capabilities; if the host's net.ipv4.ping_group_range is restrictive, either widen it:
-#   sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+#   sudo sysctl -w net.ipv4.ping_group_range="0 65534"
 # or install iputils-ping (its ping binary is setcap cap_net_raw) — the app falls back to it.
 User=ipam
 Group=ipam

@@ -49,7 +49,16 @@ ASSET_URL=$(curl -fsSL "$API_URL" \
   | cut -d'"' -f4 | head -1 || true)
 
 if [ -n "$ASSET_URL" ]; then
-  curl -fsSL "$ASSET_URL" -o /opt/ipam/Ipam
+  curl -fsSL "$ASSET_URL" -o /tmp/ipam-asset
+  if [[ "$ASSET_URL" == *.tar.gz ]]; then
+    # Release bundles: executable + staticwebassets manifest + wwwroot must sit together.
+    tar -xzf /tmp/ipam-asset -C /opt/ipam
+    chmod 755 /opt/ipam/Ipam
+  else
+    # Older releases shipped the bare single-file binary (no static assets).
+    cp /tmp/ipam-asset /opt/ipam/Ipam
+    chmod 755 /opt/ipam/Ipam
+  fi
 else
   echo "!! No prebuilt asset for $RID — building from source instead"
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git
@@ -61,9 +70,9 @@ else
   dotnet publish /tmp/ipam-src/src/Ipam/Ipam.csproj -c Release -r "$RID" \
     --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
     -o /tmp/ipam-pub
-  cp "/tmp/ipam-pub/Ipam" /opt/ipam/Ipam
+  cp -a /tmp/ipam-pub/. /opt/ipam/
+  chmod 755 /opt/ipam/Ipam
 fi
-chmod 755 /opt/ipam/Ipam
 
 echo "==> Writing /etc/ipam.env"
 if [ ! -f /etc/ipam.env ]; then

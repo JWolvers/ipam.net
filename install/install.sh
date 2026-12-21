@@ -3,13 +3,16 @@
 # creates /etc/ipam.env, and enables a systemd service running as an unprivileged user.
 #
 # Usage:
-#   sudo ./install.sh [path-to-linux-x64-artifact] [admin-password]
+#   sudo ./install.sh [path-to-artifact] [admin-password]
 #
 # Example (after scripts/publish.sh):
-#   sudo ./install.sh artifacts/linux-x64/Ipam my-secret-password
+#   sudo ./install/install.sh artifacts/ipam-linux-x64.tar.gz my-secret-password
+#
+# The artifact is the tar.gz release bundle (executable + staticwebassets manifest + wwwroot);
+# a bare single-file binary also works but then Blazor's static files are not served.
 set -euo pipefail
 
-ARTIFACT="${1:-artifacts/linux-x64/Ipam}"
+ARTIFACT="${1:-artifacts/ipam-linux-x64.tar.gz}"
 ADMIN_PASSWORD="${2:-change-me}"
 
 if [ ! -f "$ARTIFACT" ]; then
@@ -22,8 +25,13 @@ if ! id ipam >/dev/null 2>&1; then
 fi
 
 mkdir -p /opt/ipam
-cp "$ARTIFACT" /opt/ipam/Ipam
-chmod 755 /opt/ipam/Ipam
+if [[ "$ARTIFACT" == *.tar.gz ]]; then
+  tar -xzf "$ARTIFACT" -C /opt/ipam
+  chmod 755 /opt/ipam/Ipam
+else
+  cp "$ARTIFACT" /opt/ipam/Ipam
+  chmod 755 /opt/ipam/Ipam
+fi
 chown -R ipam:ipam /opt/ipam
 
 if [ ! -f /etc/ipam.env ]; then
@@ -46,4 +54,4 @@ systemctl daemon-reload
 systemctl enable --now ipam.service
 
 echo "Installed. IPAM is running on http://localhost:8080 (admin password is in /etc/ipam.env)."
-echo "Tip: if ping finds nothing, run: sudo sysctl -w net.ipv4.ping_group_range=\"0 2147483647\""
+echo "Tip: if ping finds nothing, run: sudo sysctl -w net.ipv4.ping_group_range=\"0 65534\""

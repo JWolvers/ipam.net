@@ -36,10 +36,8 @@ jobs:
       - name: Collect release assets
         run: |
           mkdir -p dist
-          cp artifacts/linux-x64/Ipam      dist/ipam-linux-x64
-          cp artifacts/linux-arm64/Ipam    dist/ipam-linux-arm64
-          cp artifacts/win-x64/Ipam.exe    dist/ipam-windows-x64.exe
-          cp artifacts/osx-arm64/Ipam    dist/ipam-macos-arm64
+          # tar.gz bundles (binary + staticwebassets manifest + wwwroot) — required by MapStaticAssets
+          cp artifacts/ipam-*.tar.gz dist/
           ls -la dist
 
       # GitHub releases are immutable once published: create the release as a DRAFT,

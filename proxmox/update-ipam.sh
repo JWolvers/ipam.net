@@ -41,10 +41,17 @@ ASSET_URL=$(curl -fsSL "$API" | grep -oE '"browser_download_url": *"[^"]*ipam-'"
 
 echo "==> Downloading $ASSET_URL"
 systemctl stop ipam.service
-curl -fsSL "$ASSET_URL" -o /opt/ipam/Ipam.new
-chmod 755 /opt/ipam/Ipam.new
-mv /opt/ipam/Ipam.new /opt/ipam/Ipam
-chown ipam:ipam /opt/ipam/Ipam
+curl -fsSL "$ASSET_URL" -o /tmp/ipam-asset.new
+if [[ "$ASSET_URL" == *.tar.gz ]]; then
+  # Release bundles: executable + staticwebassets manifest + wwwroot must sit together.
+  tar -xzf /tmp/ipam-asset.new -C /opt/ipam
+  chmod 755 /opt/ipam/Ipam
+else
+  # Older releases shipped the bare single-file binary.
+  mv /tmp/ipam-asset.new /opt/ipam/Ipam
+  chmod 755 /opt/ipam/Ipam
+fi
+chown -R ipam:ipam /opt/ipam
 systemctl start ipam.service
 sleep 2
 systemctl --no-pager -l status ipam.service | head -6 || true
