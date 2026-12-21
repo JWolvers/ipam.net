@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# =============================================================================
+# IPAM — in-container installer. Runs INSIDE the Proxmox LXC container
+# (no Docker). Installs the self-contained binary as a systemd service.
+# Normally invoked by proxmox/ct-ipam.sh on the host:
+#   curl -fsSL https://raw.githubusercontent.com/JWolvers/ipam.net/main/proxmox/install-ipam.sh | bash -s -- "admin-password"
+# =============================================================================
+set -euo pipefail
+
+ADMIN_PASSWORD="${1:-change-me}"
+REPO="JWolvers/ipam.net"
+RAW="https://raw.githubusercontent.com/${REPO}/main"
+ARCH="$(dpkg --print-architecture)"          # amd64 | arm64
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1  # avoid needing libicu
+
+echo "==> apt update + upgrade"
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl systemd iputils-ping
+
+echo "==> Creating ipam user + directories"
+id ipam >/dev/null 2>&1 || useradd --system --home /opt/ipam --shell /usr/sbin/nologin ipam
+mkdir -p /opt/ipam /var/lib/ipam
+
+echo "==> Downloading latest IPAM release binary (linux-$ARCH)"
+ASSET_URL=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
+  | grep -oE '"browser_download_url": *"[^"]*ipam-linux-'"${ARCH}"'"' \
+  | cut -d'"' -f4 | head -1 || true)
+
+if [ -n "$ASSET_URL" ]; then
+  curl -fsSL "$ASSET_URL" -o /opt/ipam/Ipam
+else
+  echo "!! No prebuilt asset for linux-$ARCH — building from source instead"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git
+  curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+  bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet
+  ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet
+  git clone --depth 1 "https://github.com/${REPO}.git" /tmp/ipam-src
+  dotnet publish /tmp/ipam-src/src/Ipam/Ipam.csproj -c Release -r "linux-${ARCH}" \
+    --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+    -o /tmp/ipam-pub
+  cp "/tmp/ipam-pub/Ipam" /opt/ipam/Ipam
+fi
+chmod 755 /opt/ipam/Ipam
+
+echo "==> Writing /etc/ipam.env"
+if [ ! -f /etc/ipam.env ]; then
+  cat > /etc/ipam.env <<EOF
+ASPNETCORE_URLS=http://0.0.0.0:8080
+DATA_PATH=/var/lib/ipam/ipam.db
+ADMIN_PASSWORD=${ADMIN_PASSWORD}
+ADMIN_SECRET=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
+POLL_INTERVAL_SECONDS=30
+ONLINE_WINDOW_SECONDS=120
+DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+EOF
+  chmod 600 /etc/ipam.env
+fi
+
+echo "==> Installing systemd unit + update command"
+curl -fsSL "${RAW}/install/ipam.service" -o /etc/systemd/system/ipam.service
+curl -fsSL "${RAW}/proxmox/update-ipam.sh" -o /usr/local/bin/ipam-update
+chmod 755 /usr/local/bin/ipam-update
+
+chown -R ipam:ipam /opt/ipam /var/lib/ipam
+systemctl daemon-reload
+systemctl enable --now ipam.service
+sleep 2
+
+IP=$(ip -4 -o addr show dev eth0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1 || true)
+echo
+echo "IPAM installed and running:  http://${IP:-localhost}:8080"
+echo "Configuration page sign-in password: see ADMIN_PASSWORD in /etc/ipam.env"
+echo "Update anytime with:  ipam-update   (or: ipam-update --beta)"

@@ -45,6 +45,26 @@ docker compose up -d
 To build from source instead of pulling the image, clone the repo and run `docker compose up -d --build`
 with `build: .` instead of `image:` (a ready-made `docker-compose.yml` is in the repo).
 
+### Proxmox LXC container (no Docker inside)
+
+On the **Proxmox host** (community-scripts style):
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/JWolvers/ipam.net/main/proxmox/ct-ipam.sh)"
+# optional env: CT_ID=120 ADMIN_PASSWORD=secret CT_STATIC_IP=192.168.1.50/24 CT_GW=192.168.1.1
+```
+
+This creates an **unprivileged** Debian 12 LXC with a bridged NIC on `vmbr0` — the container's own
+ARP table sees the LAN, so MAC auto-discovery works — and installs IPAM as a systemd service from the
+latest GitHub release binary (`proxmox/install-ipam.sh`). No Docker, no capabilities.
+
+Inside the container, update the OS packages **and** the app anytime:
+
+```bash
+ipam-update            # latest stable release
+ipam-update --beta      # latest beta release
+```
+
 ### Native binary + systemd (Linux host/VM)
 
 ```bash
