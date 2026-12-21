@@ -43,7 +43,7 @@ body {
     gap: 8px;
 }
 
-.sidebar .brand svg { width: 22px; height: 22px; color: #60a5fa; }
+.sidebar .brand i { font-size: 22px; color: #60a5fa; }
 
 .sidebar .nav { display: flex; flex-direction: column; }
 
@@ -65,7 +65,7 @@ body {
     margin-bottom: 4px;
 }
 
-.sidebar a svg { width: 17px; height: 17px; margin-right: 9px; flex-shrink: 0; }
+.sidebar a i { font-size: 18px; margin-right: 9px; flex-shrink: 0; }
 
 .sidebar a .navlabel { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
 .sidebar a .cidr { font-size: 11px; color: #9ca3af; font-family: ui-monospace, monospace; }

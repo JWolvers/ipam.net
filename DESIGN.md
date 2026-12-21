@@ -42,7 +42,7 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 | 1 | Dashboard: unnamed discovered devices at top | `Home.razor` "Unnamed discovered devices" with inline rename | done |
 | 2 | Dashboard: card per subnet with stats (online count etc.), click → subnet page | `Home.razor` subnet cards → `/subnet/{id}` (`SubnetDetails.razor`) | done |
 | 3 | Dashboard: list of all devices (devices can be in multiple subnets) | `Home.razor` "Devices" table; membership computed per subnet | done |
-| 3b | Sidebar menu: icons on every entry; subnet pages listed under Dashboard; Recycle bin + Configuration pinned to the bottom | `NavMenu.razor` (inline SVG icons, `nav` + `nav-bottom` sections, `DeviceService.GetSubnetsAsync`) | done |
+| 3b | Sidebar menu: icons on every entry; subnet pages listed under Dashboard; Recycle bin + Configuration pinned to the bottom | `NavMenu.razor` (Boxicons v2.1.4 `<i class="bx …">` icons, self-hosted in `wwwroot/vendor/boxicons/`; `nav` + `nav-bottom` sections; `DeviceService.GetSubnetsAsync`) | done |
 | 4 | Subnet page: 4 sections — Unnamed / Online / Offline / Hidden (collapsed) | `SubnetDetails.razor` via `DeviceTable.razor`; Hidden in `<details>` | done |
 | 5 | Unnamed section: easy naming; discovery via ping (+ARP when available) | Ping sweep finds online IPs. If the host ARP table is readable (host network mode / bare metal — no capabilities needed), IPs→MACs auto-create unnamed devices; otherwise online IPs are *unclaimed* and claimed manually (enter MAC/name) or assigned to an existing device. Inline rename forms for unnamed devices | done |
 | 6 | Online = ping polling, named only | `PingService` sweep each interval; online = LastSeenAt within `ONLINE_WINDOW_SECONDS` | done |

@@ -1,29 +1,17 @@
 @inject DeviceService Devices
 
 <div class="sidebar">
-    <div class="brand">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
-        </svg>
-        IPAM
-    </div>
+    <div class="brand"><i class="bx bx-globe"></i> IPAM</div>
 
     <nav class="nav">
         <NavLink href="/" Match="NavLinkMatch.All" class="navlink">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
-                <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
-            </svg>
-            Dashboard
+            <i class="bx bx-grid-alt"></i> Dashboard
         </NavLink>
 
         @foreach (var s in subnets)
         {
             <NavLink href="@($"/subnet/{s.Id}")" class="navlink">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                    <circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/>
-                    <path d="M12 7.4V12m0 0l-5.6 5M12 12l5.6 5"/>
-                </svg>
+                <i class="bx bx-network-chart"></i>
                 <span class="navlabel">@s.Name<span class="cidr">@s.Network</span></span>
             </NavLink>
         }
@@ -31,17 +19,10 @@
 
     <div class="nav-bottom">
         <NavLink href="/recyclebin" class="navlink">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>
-            </svg>
-            Recycle bin
+            <i class="bx bx-trash-alt"></i> Recycle bin
         </NavLink>
         <NavLink href="/config" class="navlink">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <circle cx="12" cy="12" r="3.2"/>
-                <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>
-            </svg>
-            Configuration
+            <i class="bx bx-cog"></i> Configuration
         </NavLink>
     </div>
 </div>
