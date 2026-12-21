@@ -59,6 +59,13 @@ sudo ./install/install.sh artifacts/linux-x64/Ipam "your-admin-password"
 dotnet run --project src/Ipam
 ```
 
+## License
+
+Licensed under **AGPL-3.0-or-later** (see [LICENSE](LICENSE), dependencies listed in
+[NOTICE](NOTICE)) — network use counts as distribution, so if you run a modified
+instance, you must offer the source. Vendored noVNC is MPL-2.0 (compatible, license kept
+in-tree); .NET/EF Core/SQLite are MIT/Apache-2.0/public domain.
+
 ## Features
 
 - **Dashboard** (`/`)

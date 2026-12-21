@@ -21,7 +21,7 @@ ARG VERSION
 LABEL org.opencontainers.image.title="IPAM" \
       org.opencontainers.image.description="IP address & device tracker (C# / Blazor, .NET 10, SQLite)" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
 WORKDIR /app
 COPY --from=build /app/publish .
 ENV ASPNETCORE_URLS=http://+:8080 \

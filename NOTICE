@@ -1,0 +1,20 @@
+IPAM — NOTICE
+=============
+
+IPAM itself is licensed under the GNU Affero General Public License v3.0 or later
+(AGPL-3.0-or-later) — see LICENSE.
+
+This project bundles or depends on the following third-party components. Their license
+terms are honored and remain in effect for those components:
+
+| Component | Where | License |
+|---|---|---|
+| .NET 10 runtime & ASP.NET Core | framework | MIT (https://dotnet.microsoft.com/license) |
+| Entity Framework Core, Microsoft.Data.Sqlite | NuGet | MIT |
+| SQLitePCLRaw bundle_e_sqlite3 | NuGet | Apache-2.0 |
+| SQLite | embedded via SQLitePCLRaw | Public domain (https://sqlite.org/copyright.html) |
+| noVNC 1.6.0 (core + pako) | `src/Ipam/wwwroot/vendor/novnc/` (unmodified) | MPL-2.0 — see `src/Ipam/wwwroot/vendor/novnc/LICENSE`; pako is MIT (its LICENSE is kept in `vendor/pako/LICENSE`) |
+| IEEE OUI registry (oui.csv.gz) | `src/Ipam/Resources/oui.csv.gz` | IEEE Registration Authority data, https://standards-oui.ieee.org — used with attribution; not a software license |
+
+MPL-2.0 is compatible with AGPL-3.0 (MPL-2.0 §3.3), so bundling noVNC under AGPL is permitted;
+noVNC's own license and author files are retained in the tree as required.

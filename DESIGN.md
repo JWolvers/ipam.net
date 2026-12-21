@@ -17,6 +17,12 @@ with automatic network discovery, VNC screen thumbnails/console, and port scanni
 | VNC thumbnails | Server-side minimal RFB client (`VncScreenshotService`) → PNG via ImageSharp, stored as BLOB on the IP row, refreshed every 5 min during scans | No browser needed for thumbnails |
 | Admin auth | HMAC-signed cookie (`ipam_admin`) set by a plain HTML login page; state flows into the Blazor circuit via `PersistentComponentState` | Config page is behind `ADMIN_PASSWORD`; mutations guarded in-circuit + cookie-protected JSON API |
 
+## License
+
+AGPL-3.0-or-later (LICENSE), dependencies honored via NOTICE: noVNC (vendored, MPL-2.0, compatible with
+AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attribution),
+.NET/EF Core/SQLitePCLRaw (MIT/Apache-2.0), SQLite (public domain).
+
 ## Data model
 
 - `Subnet` — Name, Network (CIDR, unique).
