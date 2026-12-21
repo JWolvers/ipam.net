@@ -148,6 +148,14 @@ else
     </table></div>
 }
 
+@if (model != null && model.HiddenDevices.Count > 0)
+{
+    <details class="details">
+        <summary>Hidden devices (@model.HiddenDevices.Count)</summary>
+        <DeviceTable Devices="model.HiddenDevices" ShowUnhide="true" OnDelete="Delete" OnHide="Unhide" />
+    </details>
+}
+
 @code {
     private DashboardModel? model;
     private readonly TableSort<DeviceDto> devicesSort = DeviceSort.Create("name");
@@ -252,6 +260,18 @@ else
     private async Task Hide(string mac)
     {
         try { error = null; await Devices.SetHiddenByMacAsync(mac, true); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Unhide(string mac)
+    {
+        try { error = null; await Devices.SetHiddenByMacAsync(mac, false); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Delete(string mac)
+    {
+        try { error = null; await Devices.DeleteByMacAsync(mac); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 

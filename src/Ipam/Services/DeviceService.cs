@@ -252,7 +252,8 @@ public class DeviceService
         }
 
         var list = dtos.Where(d => !d.IsHidden).OrderBy(d => d.Name ?? d.Mac).ToList();
-        return new DashboardModel(unnamed, unclaimed, stats, list);
+        var hidden = dtos.Where(d => d.IsHidden).OrderBy(d => d.Name ?? d.Mac).ToList();
+        return new DashboardModel(unnamed, unclaimed, stats, list, hidden);
     }
 
     public async Task<SubnetModel?> GetSubnetAsync(int subnetId)
@@ -858,7 +859,9 @@ public class DeviceService
                 devs.Count(IsUnnamed), unclaimedCount, IpNet.SubnetKey(network), sites));
         }
 
-        return new DashboardModel(unnamed, unclaimed, stats, devices.OrderBy(d => d.Name ?? d.Mac).ToList());
+        var visible = devices.Where(d => !d.IsHidden).OrderBy(d => d.Name ?? d.Mac).ToList();
+        var hidden = devices.Where(d => d.IsHidden).OrderBy(d => d.Name ?? d.Mac).ToList();
+        return new DashboardModel(unnamed, unclaimed, stats, visible, hidden);
     }
 
     /// <summary>Subnet page merged across all sites that have this network (overlapping subnets combine).</summary>

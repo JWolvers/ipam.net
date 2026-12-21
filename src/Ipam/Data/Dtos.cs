@@ -47,7 +47,7 @@ public record SubnetStatDto(
 /// <summary>An online IP not assigned to any device. SiteBaseUrl "" = local site; otherwise the peer site that discovered it.</summary>
 public record UnclaimedIpDto(string Ip, string SiteBaseUrl = "", string? SiteName = null);
 
-public record DashboardModel(List<DeviceDto> UnnamedDevices, List<UnclaimedIpDto> UnclaimedIps, List<SubnetStatDto> SubnetStats, List<DeviceDto> Devices);
+public record DashboardModel(List<DeviceDto> UnnamedDevices, List<UnclaimedIpDto> UnclaimedIps, List<SubnetStatDto> SubnetStats, List<DeviceDto> Devices, List<DeviceDto> HiddenDevices);
 
 public record SubnetModel(
     SubnetStatDto Subnet,
