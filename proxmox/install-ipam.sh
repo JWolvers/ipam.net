@@ -11,6 +11,11 @@ ADMIN_PASSWORD="${1:-change-me}"
 REPO="JWolvers/ipam.net"
 RAW="https://raw.githubusercontent.com/${REPO}/main"
 ARCH="$(dpkg --print-architecture)"          # amd64 | arm64
+case "$ARCH" in
+  amd64) RID="linux-x64" ;;
+  arm64) RID="linux-arm64" ;;
+  *)     RID="linux-$ARCH" ;;
+esac
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1  # avoid needing libicu
 
 echo "==> apt update + upgrade"
@@ -22,7 +27,7 @@ echo "==> Creating ipam user + directories"
 id ipam >/dev/null 2>&1 || useradd --system --home /opt/ipam --shell /usr/sbin/nologin ipam
 mkdir -p /opt/ipam /var/lib/ipam
 
-echo "==> Downloading IPAM release binary (linux-$ARCH)"
+echo "==> Downloading IPAM release binary ($RID)"
 # IPAM_RELEASE pins a tag (e.g. v1.0.0-beta.4); otherwise newest stable, falling back to newest release.
 if [ -n "${IPAM_RELEASE:-}" ]; then
   API_URL="https://api.github.com/repos/${REPO}/releases/tags/${IPAM_RELEASE}"
@@ -33,19 +38,20 @@ else
   fi
 fi
 ASSET_URL=$(curl -fsSL "$API_URL" \
-  | grep -oE '"browser_download_url": *"[^"]*ipam-linux-'"${ARCH}"'"' \
+  | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'"' \
   | cut -d'"' -f4 | head -1 || true)
 
 if [ -n "$ASSET_URL" ]; then
   curl -fsSL "$ASSET_URL" -o /opt/ipam/Ipam
 else
-  echo "!! No prebuilt asset for linux-$ARCH — building from source instead"
+  echo "!! No prebuilt asset for $RID — building from source instead"
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git
   curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
   bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet
+  export PATH="/usr/share/dotnet:$PATH"
   ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet
   git clone --depth 1 "https://github.com/${REPO}.git" /tmp/ipam-src
-  dotnet publish /tmp/ipam-src/src/Ipam/Ipam.csproj -c Release -r "linux-${ARCH}" \
+  dotnet publish /tmp/ipam-src/src/Ipam/Ipam.csproj -c Release -r "$RID" \
     --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
     -o /tmp/ipam-pub
   cp "/tmp/ipam-pub/Ipam" /opt/ipam/Ipam

@@ -11,6 +11,11 @@ BETA=0
 [ "${1:-}" = "--beta" ] && BETA=1
 REPO="JWolvers/ipam.net"
 ARCH="$(dpkg --print-architecture)"
+case "$ARCH" in
+  amd64) RID="linux-x64" ;;
+  arm64) RID="linux-arm64" ;;
+  *)     RID="linux-$ARCH" ;;
+esac
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 
 echo "==> Updating OS packages (container)"
@@ -27,8 +32,8 @@ else
   # no stable release yet? fall back to the newest release (may be a beta)
   curl -fsSL "$API" -o /dev/null 2>/dev/null || API="https://api.github.com/repos/${REPO}/releases"
 fi
-ASSET_URL=$(curl -fsSL "$API" | grep -oE '"browser_download_url": *"[^"]*ipam-linux-'"${ARCH}"'"' | cut -d'"' -f4 | head -1 || true)
-[ -n "$ASSET_URL" ] || { echo "No ipam-linux-${ARCH} asset found in release." >&2; exit 1; }
+ASSET_URL=$(curl -fsSL "$API" | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'"' | cut -d'"' -f4 | head -1 || true)
+[ -n "$ASSET_URL" ] || { echo "No ipam-${RID} asset found in release." >&2; exit 1; }
 
 echo "==> Downloading $ASSET_URL"
 systemctl stop ipam.service
