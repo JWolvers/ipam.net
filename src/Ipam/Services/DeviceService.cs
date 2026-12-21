@@ -51,18 +51,6 @@ public class DeviceService
             Ports.Parse(string.IsNullOrWhiteSpace(http) ? DefaultHttpPorts : http));
     }
 
-    public async Task<WebInfo?> GetWebInfoAsync(int ipId)
-    {
-        var row = await _db.DeviceIpAddresses.AsNoTracking().Include(i => i.Device).FirstOrDefaultAsync(i => i.Id == ipId);
-        if (row == null || row.Device.IsDeleted) return null;
-        var ports = await GetPortListsAsync();
-        var open = ParseOpenPorts(row.OpenPorts);
-        var httpPort = open.FirstOrDefault(p => ports.Http.Contains(p));
-        if (httpPort == 0) return null;
-        var scheme = httpPort is 443 or 8443 ? "https" : "http";
-        return new WebInfo(row.Id, row.DeviceId, $"{scheme}://{row.IpAddress}:{httpPort}");
-    }
-
     private static int[] ParseOpenPorts(string? openPorts) =>
         string.IsNullOrEmpty(openPorts)
             ? Array.Empty<int>()

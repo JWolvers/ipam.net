@@ -17,8 +17,6 @@ public record IpDto(
 
 public record VncConsoleInfo(int IpId, int DeviceId, string IpAddress, int Port, string? Password);
 
-public record WebInfo(int IpId, int DeviceId, string Url);
-
 public record DeviceDto(
     int Id,
     string Mac,

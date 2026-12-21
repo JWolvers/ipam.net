@@ -89,7 +89,7 @@ else
                         <td>
                             @if (ip.HttpUrl != null)
                             {
-                                <a class="btn small" href="@(ip.SiteBaseUrl)/web/@ip.Id" target="@(ip.SiteBaseUrl == "" ? null : "_blank")" title="Open web interface (@ip.HttpUrl)">Web</a>
+                                <a class="btn small" href="@ip.HttpUrl" target="_blank" rel="noopener" title="Open web interface in a new tab (@ip.HttpUrl)">Web</a>
                             }
                             @if (ip.VncPort != null)
                             {

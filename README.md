@@ -88,8 +88,8 @@ in-tree); .NET/EF Core/SQLite are MIT/Apache-2.0/public domain.
 - Devices are identified by **MAC address**; the manufacturer is looked up from the
   embedded IEEE OUI database (works offline).
 - **Port scanning**: every online device IP is TCP-scanned with a configurable port list.
-  Ports from the HTTP(S) list get a **Web** button that embeds the device's page in an iframe
-  (`/web/{ipId}`); ports from the VNC list get a live screen.
+  Ports from the HTTP(S) list get a **Web** button that opens the device's page in a new tab;
+  ports from the VNC list get a live screen.
 - **VNC support**: devices running a VNC server get a periodically refreshed **screen
   thumbnail** (server-side RFB capture → PNG, every 5 min) and a **live console**
   (`/console/{ipId}`, noVNC over a WebSocket→TCP bridge). Set a per-device VNC password on
