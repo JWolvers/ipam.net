@@ -29,6 +29,12 @@ else
         {
             <tr><td>Managed at site</td><td><span class="badge">@device.SiteName</span> (edits are forwarded there)</td></tr>
         }
+        <tr><td>Sites</td><td>
+            @foreach (var s in (device.SiteNames ?? new List<string>()))
+            {
+                <span class="badge manual" title="device has entries at this site">@s</span>
+            }
+        </td></tr>
         <tr><td>Vendor</td><td>@(device.Vendor ?? "unknown")</td></tr>
         <tr><td>Status</td><td>@(device.Online ? "online" : "offline")</td></tr>
         <tr><td>First seen</td><td>@device.CreatedAt.ToLocalTime().ToString("g")</td></tr>

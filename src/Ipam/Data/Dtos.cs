@@ -13,7 +13,8 @@ public record IpDto(
     string? HttpUrl,
     string? OpenPorts,
     bool HasThumbnail,
-    string SiteBaseUrl = ""); // "" = local site; otherwise remote site base URL (for web/console/thumbnail links)
+    string SiteBaseUrl = "",  // "" = local site; otherwise remote site base URL (for console/thumbnail links)
+    string? SiteName = null);  // display name of the site that owns this IP row (null = local)
 
 public record VncConsoleInfo(int IpId, int DeviceId, string IpAddress, int Port, string? Password);
 
@@ -30,7 +31,8 @@ public record DeviceDto(
     DateTime? LastSeenAt,
     bool Online,
     List<IpDto> IpAddresses,
-    string? SiteName = null); // null = local device row; otherwise the site that owns the row
+    string? SiteName = null,        // null = local device row; otherwise the site that owns the row
+    List<string>? SiteNames = null); // all sites this device has entries at (pills; includes "This site" when local)
 
 public record SubnetStatDto(
     int Id,              // local subnet id, or 0 when only remote sites have this network

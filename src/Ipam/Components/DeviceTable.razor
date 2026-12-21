@@ -4,6 +4,7 @@
     <thead>
         <tr>
             <SortTh Column="name" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">@(ShowRename ? "Assign name" : "Name")</SortTh>
+            <SortTh Column="site" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Site</SortTh>
             <SortTh Column="mac" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">MAC</SortTh>
             <SortTh Column="vendor" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Vendor</SortTh>
             <th>Screen</th>
@@ -28,10 +29,12 @@
                 else
                 {
                     @(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)
-                    @if (d.SiteName != null)
-                    {
-                        <span class="badge" title="managed at peer site">@d.SiteName</span>
-                    }
+                }
+            </td>
+            <td>
+                @foreach (var s in (d.SiteNames ?? new List<string>()))
+                {
+                    <span class="badge manual" title="device has entries at this site">@s</span>
                 }
             </td>
             <td><code>@d.Mac</code></td>

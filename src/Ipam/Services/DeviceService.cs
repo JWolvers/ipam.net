@@ -87,6 +87,18 @@ public class DeviceService
 
     private static bool IsUnnamed(DeviceDto d) => string.IsNullOrWhiteSpace(d.Name);
 
+    /// <summary>All sites a device has entries at — "This site" for local IPs, plus each remote site name. Always at least one pill.</summary>
+    public static List<string> ComputeSiteNames(DeviceDto d)
+    {
+        var sites = new List<string>();
+        if (d.IpAddresses.Any(i => i.SiteBaseUrl == "") || d.SiteName == null)
+            sites.Add("This site");
+        foreach (var name in d.IpAddresses.Select(i => i.SiteName).Where(n => n != null).Distinct())
+            if (!sites.Contains(name!)) sites.Add(name!);
+        if (d.SiteName != null && !sites.Contains(d.SiteName)) sites.Add(d.SiteName);
+        return sites;
+    }
+
     private async Task<List<Device>> LoadDevices(bool includeDeleted) =>
         await _db.Devices
             .AsNoTracking()
@@ -536,7 +548,16 @@ public class DeviceService
         var local = await _db.Devices.AsNoTracking().Include(d => d.IpAddresses).ThenInclude(i => i.Subnet)
             .FirstOrDefaultAsync(d => d.Mac == mac);
         if (local != null)
-            return Map(local, await GetPortListsAsync());
+        {
+            var dto = Map(local, await GetPortListsAsync());
+            foreach (var (site, snap) in await _peer.FetchAllAsync())
+            {
+                var rd = snap?.Devices.FirstOrDefault(d => d.Mac == mac);
+                if (rd != null && snap != null)
+                    dto = dto with { IpAddresses = dto.IpAddresses.Concat(MapRemote(rd, snap, await GetPortListsAsync()).IpAddresses).ToList() };
+            }
+            return dto with { SiteNames = ComputeSiteNames(dto) };
+        }
         foreach (var (site, snap) in await _peer.FetchAllAsync())
         {
             var rd = snap?.Devices.FirstOrDefault(d => d.Mac == mac);
@@ -557,7 +578,7 @@ public class DeviceService
                 return new IpDto(i.Id, i.IpAddress, null, i.Network, Enum.Parse<IpSource>(i.Source),
                     DateTime.UtcNow, i.LastSeenAt, i.Online, i.VncPort,
                     httpPort == 0 ? null : $"{(httpPort is 443 or 8443 ? "https" : "http")}://{i.IpAddress}:{httpPort}",
-                    i.OpenPorts, false, snap.SiteUrl);
+                    i.OpenPorts, false, snap.SiteUrl, snap.SiteName);
             }).ToList(),
             snap.SiteName);
 
@@ -591,19 +612,32 @@ public class DeviceService
         var peers = await _peer.FetchAllAsync();
         var ports = await GetPortListsAsync();
 
-        // merge devices by MAC (local row wins; remote-only devices are added with their site)
+        // merge devices by MAC: local row wins, remote IPs of the same MAC are merged in;
+        // remote-only devices are added with their site
         var devices = new List<DeviceDto>(local.Devices);
-        var macs = devices.Select(d => d.Mac).ToHashSet();
-        var siteOf = new Dictionary<string, string>(); // network -> site names handled below
+        var byMac = devices.ToDictionary(d => d.Mac);
         foreach (var (site, snap) in peers)
         {
             if (snap == null) continue;
             foreach (var rd in snap.Devices)
             {
-                if (!macs.Add(rd.Mac)) continue;
-                devices.Add(MapRemote(rd, snap, ports));
+                if (byMac.TryGetValue(rd.Mac, out var existing))
+                {
+                    var remoteIps = MapRemote(rd, snap, ports).IpAddresses;
+                    byMac[rd.Mac] = existing with
+                    {
+                        IpAddresses = existing.IpAddresses.Concat(remoteIps).ToList()
+                    };
+                }
+                else
+                {
+                    var dto = MapRemote(rd, snap, ports);
+                    byMac[rd.Mac] = dto;
+                    devices.Add(dto);
+                }
             }
         }
+        devices = devices.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
 
         // merged subnet cards: one card per unique network, labeled with all sites that have it
         var byNetwork = new Dictionary<string, (List<string> Sites, int LocalId, string Name)>();
@@ -660,16 +694,30 @@ public class DeviceService
             .Where(d => d.IpAddresses.Any(i => i.SubnetId == localSubnet?.Id || (localSubnet == null && IpNet.Contains(network, i.IpAddress))))
             .ToList();
         var dtos = localDevices.Select(d => Map(d, ports)).ToList();
-        var macs = dtos.Select(d => d.Mac).ToHashSet();
+        var byMac = dtos.ToDictionary(d => d.Mac);
         foreach (var (site, snap) in peers)
         {
             if (snap == null) continue;
             foreach (var rd in snap.Devices.Where(d => d.Ips.Any(i => i.Network == network)))
             {
-                if (!macs.Add(rd.Mac)) continue;
-                dtos.Add(MapRemote(rd, snap, ports));
+                if (byMac.TryGetValue(rd.Mac, out var existing))
+                {
+                    var remoteIps = MapRemote(rd, snap, ports).IpAddresses
+                        .Where(i => i.SubnetNetwork == network);
+                    byMac[rd.Mac] = existing with
+                    {
+                        IpAddresses = existing.IpAddresses.Concat(remoteIps).ToList()
+                    };
+                }
+                else
+                {
+                    var dto = MapRemote(rd, snap, ports);
+                    byMac[rd.Mac] = dto;
+                    dtos.Add(dto);
+                }
             }
         }
+        dtos = dtos.Select(d => d with { SiteNames = ComputeSiteNames(d) }).ToList();
 
         var unnamed = dtos.Where(d => IsUnnamed(d) && !d.IsHidden).OrderByDescending(d => d.LastSeenAt).ToList();
         var online = dtos.Where(d => !IsUnnamed(d) && !d.IsHidden && d.Online).OrderBy(d => d.Name).ToList();

@@ -42,6 +42,7 @@ public static class DeviceSort
         ["ips"] = d => d.IpAddresses.Select(i => Ipam.Services.IpNet.ToUint(i.IpAddress)).OrderBy(x => x).FirstOrDefault(),
         ["lastseen"] = d => d.LastSeenAt,
         ["status"] = d => d.Online ? 1 : 0,
+        ["site"] = d => string.Join(", ", d.SiteNames ?? new List<string>()),
     };
 
     public static TableSort<Ipam.Data.DeviceDto> Create(string defaultColumn, bool descending = false) =>
