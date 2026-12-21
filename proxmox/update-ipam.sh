@@ -21,6 +21,10 @@ export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 echo "==> Updating OS packages (container)"
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq
+# Re-assert unprivileged ping (apt upgrades may drop file capabilities)
+echo 'net.ipv4.ping_group_range = 0 65534' > /etc/sysctl.d/99-ipam-ping.conf
+sysctl -w net.ipv4.ping_group_range='0 65534' 2>/dev/null || true
+getcap /usr/bin/ping 2>/dev/null | grep -q cap_net_raw || setcap cap_net_raw=ep /usr/bin/ping 2>/dev/null || chmod u+s /usr/bin/ping
 
 echo "==> Finding newest IPAM release (${BETA:+beta}${BETA:-stable})"
 if [ -n "${IPAM_RELEASE:-}" ]; then

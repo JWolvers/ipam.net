@@ -23,6 +23,13 @@ apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl systemd iputils-ping
 
+# Ping discovery must work unprivileged: allow ICMP ping sockets for all groups
+# (per-netns sysctl, writable in an unprivileged LXC) and give the ping binary
+# cap_net_raw (file caps are honoured inside the container's user namespace).
+echo 'net.ipv4.ping_group_range = 0 65534' > /etc/sysctl.d/99-ipam-ping.conf
+sysctl -w net.ipv4.ping_group_range='0 65534' 2>/dev/null || true
+getcap /usr/bin/ping 2>/dev/null | grep -q cap_net_raw || setcap cap_net_raw=ep /usr/bin/ping 2>/dev/null || chmod u+s /usr/bin/ping
+
 echo "==> Creating ipam user + directories"
 id ipam >/dev/null 2>&1 || useradd --system --home /opt/ipam --shell /usr/sbin/nologin ipam
 mkdir -p /opt/ipam /var/lib/ipam
