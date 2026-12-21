@@ -94,3 +94,4 @@ echo
 echo "IPAM installed and running:  http://${IP:-localhost}:8080"
 echo "Configuration page sign-in password: see ADMIN_PASSWORD in /etc/ipam.env"
 echo "Update anytime with:  ipam-update   (or: ipam-update --beta)"
+echo "From the PVE host instead:  pct exec <CT_ID> -- /usr/local/bin/ipam-update --beta"

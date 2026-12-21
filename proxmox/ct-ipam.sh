@@ -145,4 +145,4 @@ pct exec "$CT_ID" -- env IPAM_RELEASE="${IPAM_RELEASE:-}" bash /tmp/install-ipam
 echo
 echo "Done. IPAM is at  http://${IP:-<container-ip>}:8080"
 echo "Admin sign-in (Configuration page) uses ADMIN_PASSWORD from /etc/ipam.env inside CT $CT_ID."
-echo "Update the container + app later with:  pct exec $CT_ID -- ipam-update     (add --beta for pre-releases)"
+echo "Update the container + app later with:  pct exec $CT_ID -- /usr/local/bin/ipam-update     (add --beta for pre-releases)"
