@@ -17,6 +17,7 @@ public class DiscoveryService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+        try { await _coordinator.LoadPersistedInfoAsync(); } catch { }
         while (!stoppingToken.IsCancellationRequested)
         {
             try

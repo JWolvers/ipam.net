@@ -23,6 +23,9 @@ public class ScanInfo
 public class DiscoveryCoordinator
 {
     public const string LastOnlineKey = "last_online_ips";
+    public const string LastScanAtKey = "last_scan_at";
+    public const string LastScanMsKey = "last_scan_ms";
+    public const string LastScanOnlineKey = "last_scan_online";
 
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly IServiceProvider _services;
@@ -34,6 +37,31 @@ public class DiscoveryCoordinator
     {
         _services = services;
         _settings = settings;
+    }
+
+    /// <summary>Load the persisted last-scan info so the status bar is correct right after a restart.</summary>
+    public async Task LoadPersistedInfoAsync()
+    {
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
+        var rows = await db.AppSettings
+            .Where(a => a.Key == LastScanAtKey || a.Key == LastScanMsKey || a.Key == LastScanOnlineKey)
+            .ToListAsync();
+        var at = rows.FirstOrDefault(r => r.Key == LastScanAtKey)?.Value;
+        if (DateTime.TryParse(at, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
+            Info.LastScanAt = dt;
+        if (int.TryParse(rows.FirstOrDefault(r => r.Key == LastScanMsKey)?.Value, out var ms))
+            Info.LastScanMs = ms;
+        if (int.TryParse(rows.FirstOrDefault(r => r.Key == LastScanOnlineKey)?.Value, out var online))
+            Info.LastOnline = online;
+    }
+
+    private static async Task SetSettingAsync(IpamDbContext db, string key, string value, CancellationToken ct)
+    {
+        var s = await db.AppSettings.FirstOrDefaultAsync(a => a.Key == key, ct);
+        if (s == null) db.AppSettings.Add(new AppSetting { Key = key, Value = value });
+        else s.Value = value;
     }
 
     public async Task RunScanAsync(CancellationToken ct = default)
@@ -117,6 +145,12 @@ public class DiscoveryCoordinator
             Info.LastScanMs = (int)sw.ElapsedMilliseconds;
             Info.LastOnline = online.Count;
             Info.LastError = null;
+
+            // Persist the last-scan info so the status bar survives restarts.
+            await SetSettingAsync(db, LastScanAtKey, now.ToString("O"), ct);
+            await SetSettingAsync(db, LastScanMsKey, Info.LastScanMs.ToString(), ct);
+            await SetSettingAsync(db, LastScanOnlineKey, Info.LastOnline.ToString(), ct);
+            await db.SaveChangesAsync(ct);
         }
         catch (Exception ex)
         {
