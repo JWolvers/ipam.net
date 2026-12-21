@@ -148,35 +148,13 @@ else
     </table></div>
 }
 
-@if (showAdd)
-{
-    <div class="modal-overlay" @onclick="() => showAdd = false">
-        <div class="modal" @onclick:stopPropagation="true">
-            <h2>Add device manually</h2>
-            <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="AddDevice">
-                <input type="text" @bind="newMac" placeholder="MAC (required, e.g. AA:BB:CC:DD:EE:FF)" />
-                <input type="text" @bind="newName" placeholder="Name (optional)" />
-                <input type="text" @bind="newIp" placeholder="IP (optional)" />
-                <div class="card-actions">
-                    <button class="btn primary" type="submit">Add device</button>
-                    <button class="btn" type="button" @onclick="() => showAdd = false">Cancel</button>
-                </div>
-            </form>
-        </div>
-    </div>
-}
-
 @code {
     private DashboardModel? model;
-    private bool showAdd;
     private readonly TableSort<DeviceDto> devicesSort = DeviceSort.Create("name");
     private Dictionary<string, string> rename = new();
     private Dictionary<string, string> claimMac = new();
     private Dictionary<string, string> claimName = new();
     private Dictionary<string, string> claimDev = new();
-    private string newMac = "";
-    private string newName = "";
-    private string newIp = "";
     private string? error;
     private string deviceSearch = "";
     private Timer? _timer;
@@ -217,7 +195,6 @@ else
     private RenderFragment ToolbarActions => @<div class="toolbar-actions">
         <button class="btn icon primary" @onclick="ScanNow" disabled="@scanning"
                 title="@(scanning ? "Scanning…" : "Scan now (ping sweep + ARP + port scan)")"><i class="bx bx-radar"></i></button>
-        <button class="btn icon" @onclick="() => showAdd = true" title="Add device manually"><i class="bx bx-plus"></i></button>
     </div>;
 
     private async Task ScanNow()
@@ -233,19 +210,6 @@ else
             Ui.Refresh();
             StateHasChanged();
         }
-    }
-
-    private async Task AddDevice()
-    {
-        try
-        {
-            error = null;
-            await Devices.CreateDeviceAsync(newMac, newName, newIp);
-            newMac = newName = newIp = "";
-            showAdd = false;
-            await Load();
-        }
-        catch (Exception ex) { error = ex.Message; }
     }
 
     private async Task CreateFromIp(string ip)

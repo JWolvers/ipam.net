@@ -2,6 +2,7 @@
 @inject UiState Ui
 @inject DiscoveryCoordinator Discovery
 @inject IpamSettings Settings
+@inject DeviceService Devices
 @implements IDisposable
 
 <div class="mobile-note">This site is designed for desktop — on a small screen some features may be cramped.</div>
@@ -11,7 +12,7 @@
     <div class="main-col">
         <header class="toolbar">
             <span class="toolbar-title">@Ui.Title</span>
-            <span class="spacer"></span>
+            <button class="btn icon" @onclick="() => showAdd = true" title="Add device manually"><i class="bx bx-plus"></i></button>
             @Ui.Actions
         </header>
         <main class="content">
@@ -34,8 +35,35 @@
     </div>
 </div>
 
+@if (showAdd)
+{
+    <div class="modal-overlay" @onclick="() => showAdd = false">
+        <div class="modal" @onclick:stopPropagation="true">
+            <h2>Add device manually</h2>
+            @if (!string.IsNullOrEmpty(addError))
+            {
+                <div class="alert">@addError</div>
+            }
+            <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="AddDevice">
+                <input type="text" @bind="newMac" placeholder="MAC (required, e.g. AA:BB:CC:DD:EE:FF)" autofocus />
+                <input type="text" @bind="newName" placeholder="Name (optional)" />
+                <input type="text" @bind="newIp" placeholder="IP (optional)" />
+                <div class="card-actions">
+                    <button class="btn primary" type="submit">Add device</button>
+                    <button class="btn" type="button" @onclick="() => showAdd = false">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
 @code {
     private Timer? _timer;
+    private bool showAdd;
+    private string newMac = "";
+    private string newName = "";
+    private string newIp = "";
+    private string? addError;
 
     protected override void OnInitialized()
     {
@@ -45,6 +73,18 @@
     }
 
     private void OnUiChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task AddDevice()
+    {
+        try
+        {
+            addError = null;
+            await Devices.CreateDeviceAsync(newMac, newName, newIp);
+            newMac = newName = newIp = "";
+            showAdd = false;
+        }
+        catch (Exception ex) { addError = ex.Message; }
+    }
 
     private static string Fmt(DateTime? t) => t.HasValue ? t.Value.ToLocalTime().ToString("g") : "never";
 

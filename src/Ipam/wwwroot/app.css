@@ -88,8 +88,15 @@ body {
     top: 0;
     z-index: 40;
 }
-.toolbar-title { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toolbar .spacer { flex: 1; }
+.toolbar-title {
+    flex: 1 1 auto;
+    min-width: 0;               /* allow shrinking so long titles ellipsize instead of pushing buttons off-screen */
+    font-weight: 600;
+    font-size: 15px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .toolbar-actions { display: inline-flex; gap: 6px; align-items: center; }
 
 .statusbar {
@@ -355,8 +362,9 @@ body.login .alert { margin: 0; }
     .sidebar a i { margin-right: 0; }
     .sidebar .navlabel { display: none; }
     .content { padding: 16px; }
-    .toolbar { padding: 8px 16px; }
-    .statusbar { padding: 6px 16px; }
+    .toolbar { padding: 8px 12px; gap: 6px; }
+    .toolbar-title { font-size: 14px; }
+    .statusbar { padding: 6px 12px; }
     h1 { font-size: 19px; }
     .mobile-note {
         display: block;

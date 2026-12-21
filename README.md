@@ -26,6 +26,23 @@ This creates an **unprivileged** Debian LXC with a bridged NIC on `vmbr0` — th
 ARP table sees the LAN, so MAC auto-discovery works — and installs IPAM.NET as a systemd service from the
 latest GitHub release binary (`proxmox/install-ipam.sh`). No Docker, no capabilities.
 
+#### Option B — create the container yourself, install from inside it
+
+Create the LXC in the Proxmox UI yourself (**unprivileged**, NIC bridged on `vmbr0`, Debian template),
+start it, open its **console**, and run:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/JWolvers/ipam.net/main/proxmox/install-ipam.sh)"
+```
+
+A whiptail **GUI inside the container** then asks for the admin password, the HTTP port and the
+release channel (stable / beta), shows a summary to confirm, and installs IPAM.NET as a systemd
+service from the GitHub release binary — then prints the URL to open.
+(If `curl` is missing in the template: `apt-get update && apt-get install -y curl` first.)
+
+Non-interactive variant (env vars instead of the GUI):
+`ADMIN_PASSWORD=secret IPAM_PORT=8080 IPAM_RELEASE=v1.0.0-beta.32 bash -c "$(curl -fsSL …/install-ipam.sh)"`
+
 Inside the container afterwards, update the OS packages **and** the app anytime:
 
 ```bash
