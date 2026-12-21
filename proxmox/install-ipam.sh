@@ -43,7 +43,11 @@ if [ -n "${IPAM_RELEASE:-}" ]; then
 else
   API_URL="https://api.github.com/repos/${REPO}/releases/latest"
   if ! curl -fsSL "$API_URL" -o /dev/null 2>/dev/null; then
-    TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | grep -oE '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4)
+    # /releases is not reliably newest-first (observed lexicographic by tag) — pick newest created_at.
+    TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | awk -F'"' '
+      /"tag_name"/ { tag=$4 }
+      /"created_at"/ && tag != "" { ts=$4; if (ts > best) { best=ts; t=tag } tag="" }
+      END { print t }')
     API_URL="https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
   fi
 fi

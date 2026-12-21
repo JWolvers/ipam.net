@@ -33,13 +33,21 @@ echo "==> Finding newest IPAM release (${BETA:+beta}${BETA:-stable})"
 if [ -n "${IPAM_RELEASE:-}" ]; then
   API="https://api.github.com/repos/${REPO}/releases/tags/${IPAM_RELEASE}"
 elif [ "$BETA" -eq 1 ]; then
-  TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | grep -oE '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4)
+  # The /releases list is NOT reliably newest-first (observed lexicographic by tag),
+  # so pick the release with the newest created_at instead of taking the first entry.
+  TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | awk -F'"' '
+    /"tag_name"/ { tag=$4 }
+    /"created_at"/ && tag != "" { ts=$4; if (ts > best) { best=ts; t=tag } tag="" }
+    END { print t }')
   API="https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
 else
   API="https://api.github.com/repos/${REPO}/releases/latest"
   # no stable release yet? fall back to the newest release (may be a beta)
   if ! curl -fsSL "$API" -o /dev/null 2>/dev/null; then
-    TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | grep -oE '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4)
+    TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | awk -F'"' '
+      /"tag_name"/ { tag=$4 }
+      /"created_at"/ && tag != "" { ts=$4; if (ts > best) { best=ts; t=tag } tag="" }
+      END { print t }')
     API="https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
   fi
 fi
