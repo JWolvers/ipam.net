@@ -65,7 +65,10 @@ ASSET_URL="https://github.com/${REPO}/releases/download/${TAG}/ipam-${RID}.tar.g
 if ! curl -fsSI "$ASSET_URL" -o /dev/null 2>/dev/null; then
   ASSET_URL="https://github.com/${REPO}/releases/download/${TAG}/ipam-${RID}"
 fi
-[ -n "$ASSET_URL" ] || { echo "No ipam-${RID} asset found in release ${TAG}." >&2; exit 1; }
+if ! curl -fsSI "$ASSET_URL" -o /dev/null 2>/dev/null; then
+  echo "No ipam-${RID} asset found in release ${TAG} (release may still be building)." >&2
+  exit 1
+fi
 
 echo "==> Downloading $ASSET_URL"
 systemctl stop ipam.service
