@@ -19,17 +19,45 @@ body {
 .page { display: flex; min-height: 100vh; }
 
 .sidebar {
-    width: 220px;
+    width: 230px;
     background: #111827;
     color: #e5e7eb;
     padding: 16px;
     flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    position: sticky;
+    top: 0;
+    height: 100vh;
 }
 
-.sidebar .brand { font-weight: 700; font-size: 18px; margin-bottom: 16px; color: #fff; letter-spacing: 1px; }
+.sidebar .brand {
+    font-weight: 700;
+    font-size: 18px;
+    margin-bottom: 16px;
+    color: #fff;
+    letter-spacing: 1px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sidebar .brand svg { width: 22px; height: 22px; color: #60a5fa; }
+
+.sidebar .nav { display: flex; flex-direction: column; }
+
+.sidebar .nav-bottom {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid #1f2937;
+    display: flex;
+    flex-direction: column;
+}
 
 .sidebar a {
-    display: block;
+    display: flex;
+    align-items: center;
     color: #cbd5e1;
     text-decoration: none;
     padding: 8px 10px;
@@ -37,7 +65,13 @@ body {
     margin-bottom: 4px;
 }
 
+.sidebar a svg { width: 17px; height: 17px; margin-right: 9px; flex-shrink: 0; }
+
+.sidebar a .navlabel { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.sidebar a .cidr { font-size: 11px; color: #9ca3af; font-family: ui-monospace, monospace; }
+
 .sidebar a.active, .sidebar a:hover { background: #1f2937; color: #fff; }
+.sidebar a.active .cidr, .sidebar a:hover .cidr { color: #d1d5db; }
 
 .content { flex: 1; padding: 24px 32px; max-width: 1150px; }
 
