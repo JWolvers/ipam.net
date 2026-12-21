@@ -119,13 +119,40 @@ public class DeviceService
         }
     }
 
-    /// <summary>Online IPs inside a subnet that no active device owns.</summary>
+    /// <summary>Unclaimed online IPs the user chose to hide (JSON array in AppSettings).</summary>
+    public const string HiddenUnclaimedKey = "hidden_unclaimed_ips";
+
+    public async Task<HashSet<string>> GetHiddenUnclaimedAsync()
+    {
+        var v = await GetSettingAsync(HiddenUnclaimedKey);
+        if (string.IsNullOrEmpty(v)) return new HashSet<string>();
+        try
+        {
+            return new HashSet<string>(System.Text.Json.JsonSerializer.Deserialize<List<string>>(v) ?? new List<string>());
+        }
+        catch
+        {
+            return new HashSet<string>();
+        }
+    }
+
+    public async Task SetUnclaimedHiddenAsync(string ip, bool hidden)
+    {
+        var set = await GetHiddenUnclaimedAsync();
+        if (hidden) set.Add(ip); else set.Remove(ip);
+        await SetSettingAsync(HiddenUnclaimedKey,
+            System.Text.Json.JsonSerializer.Serialize(set.OrderBy(IpNet.ToUint).ToList()));
+    }
+
+    /// <summary>Online IPs inside a subnet that no active device owns (hidden ones excluded).</summary>
     private async Task<List<string>> GetUnclaimedAsync(List<Subnet> subnets, int? onlySubnetId, HashSet<string> ownedIps)
     {
         var online = await GetLastOnlineAsync();
+        var hidden = await GetHiddenUnclaimedAsync();
         return online
             .Where(ip => subnets.Any(s => (onlySubnetId == null || s.Id == onlySubnetId) && IpNet.Contains(s.Network, ip)))
             .Where(ip => !ownedIps.Contains(ip))
+            .Where(ip => !hidden.Contains(ip))
             .OrderBy(IpNet.ToUint)
             .ToList();
     }
@@ -144,6 +171,10 @@ public class DeviceService
 
         var ownedIps = new HashSet<string>(devices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
         var unclaimed = await GetUnclaimedAsync(subnets, null, ownedIps);
+        var hiddenUnclaimed = (await GetHiddenUnclaimedAsync())
+            .Where(ip => subnets.Any(s => IpNet.Contains(s.Network, ip)))
+            .OrderBy(IpNet.ToUint)
+            .ToList();
 
         var stats = new List<SubnetStatDto>();
         foreach (var s in subnets)
@@ -159,7 +190,7 @@ public class DeviceService
         }
 
         var list = dtos.Where(d => !d.IsHidden).OrderBy(d => d.Name ?? d.Mac).ToList();
-        return new DashboardModel(unnamed, unclaimed, stats, list);
+        return new DashboardModel(unnamed, unclaimed, hiddenUnclaimed, stats, list);
     }
 
     public async Task<SubnetModel?> GetSubnetAsync(int subnetId)
@@ -181,9 +212,13 @@ public class DeviceService
         var allDevices = await LoadDevices(includeDeleted: false);
         var ownedIps = new HashSet<string>(allDevices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
         var unclaimed = await GetUnclaimedAsync(new List<Subnet> { subnet }, subnet.Id, ownedIps);
+        var hiddenUnclaimed = (await GetHiddenUnclaimedAsync())
+            .Where(ip => IpNet.Contains(subnet.Network, ip))
+            .OrderBy(IpNet.ToUint)
+            .ToList();
 
         var stat = new SubnetStatDto(subnet.Id, subnet.Name, subnet.Network, dtos.Count, online.Count, unnamed.Count, unclaimed.Count);
-        return new SubnetModel(stat, unnamed, unclaimed, online, offline, hidden);
+        return new SubnetModel(stat, unnamed, unclaimed, hiddenUnclaimed, online, offline, hidden);
     }
 
     public async Task<DeviceDto?> GetDeviceAsync(int id)

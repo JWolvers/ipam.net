@@ -49,7 +49,10 @@ else
                 <td>@(d.Vendor ?? "—")</td>
                 <td>@IpChips(d)</td>
                 <td>@Fmt(d.LastSeenAt)</td>
-                <td><a class="btn small" href="/device/@d.Id">Edit</a></td>
+                <td>
+                    <a class="btn small" href="/device/@d.Id">Edit</a>
+                    <button class="btn small" @onclick="() => Hide(d.Id)">Hide</button>
+                </td>
             </tr>
         }
         </tbody>
@@ -65,7 +68,7 @@ else if (model.UnclaimedIps.Count == 0)
 else
 {
     <table class="table">
-        <thead><tr><th>IP</th><th>Create new device</th><th>…or assign to existing</th></tr></thead>
+        <thead><tr><th>IP</th><th>Create new device</th><th>…or assign to existing</th><th></th></tr></thead>
         <tbody>
         @foreach (var ip in model.UnclaimedIps)
         {
@@ -90,10 +93,29 @@ else
                         <button class="btn small" type="submit">Assign IP</button>
                     </form>
                 </td>
+                <td><button class="btn small" @onclick="() => HideIp(ip)">Hide</button></td>
             </tr>
         }
         </tbody>
     </table>
+}
+@if (model != null && model.HiddenUnclaimedIps.Count > 0)
+{
+    <details class="details">
+        <summary>Hidden discovered IPs (@model.HiddenUnclaimedIps.Count)</summary>
+        <table class="table">
+            <thead><tr><th>IP</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var ip in model.HiddenUnclaimedIps)
+            {
+                <tr>
+                    <td><code>@ip</code></td>
+                    <td><button class="btn small" @onclick="() => UnhideIp(ip)">Unhide</button></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </details>
 }
 
 <h2>Subnets</h2>
@@ -231,6 +253,24 @@ else
             await Devices.RenameAsync(id, rename.TryGetValue(id, out var n) ? n : null);
             await Load();
         }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Hide(int id)
+    {
+        try { error = null; await Devices.SetHiddenAsync(id, true); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task HideIp(string ip)
+    {
+        try { error = null; await Devices.SetUnclaimedHiddenAsync(ip, true); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task UnhideIp(string ip)
+    {
+        try { error = null; await Devices.SetUnclaimedHiddenAsync(ip, false); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 

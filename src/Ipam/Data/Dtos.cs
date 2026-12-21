@@ -34,6 +34,6 @@ public record DeviceDto(
 
 public record SubnetStatDto(int Id, string Name, string Network, int DeviceCount, int OnlineCount, int UnnamedCount, int UnclaimedCount);
 
-public record DashboardModel(List<DeviceDto> UnnamedDevices, List<string> UnclaimedIps, List<SubnetStatDto> SubnetStats, List<DeviceDto> Devices);
+public record DashboardModel(List<DeviceDto> UnnamedDevices, List<string> UnclaimedIps, List<string> HiddenUnclaimedIps, List<SubnetStatDto> SubnetStats, List<DeviceDto> Devices);
 
-public record SubnetModel(SubnetStatDto Subnet, List<DeviceDto> Unnamed, List<string> Unclaimed, List<DeviceDto> Online, List<DeviceDto> Offline, List<DeviceDto> Hidden);
+public record SubnetModel(SubnetStatDto Subnet, List<DeviceDto> Unnamed, List<string> Unclaimed, List<string> HiddenUnclaimed, List<DeviceDto> Online, List<DeviceDto> Offline, List<DeviceDto> Hidden);

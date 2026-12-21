@@ -47,6 +47,7 @@ AGPL per MPL-2.0 §3.3, license/author files kept in-tree), IEEE OUI data (attri
 | 6 | Online = ping polling, named only | `PingService` sweep each interval; online = LastSeenAt within `ONLINE_WINDOW_SECONDS` | done |
 | 7 | Offline = named, seen before, not online now | `SubnetDetails.razor` Offline section | done |
 | 8 | Hidden devices collapsed, named + unnamed | `IsHidden` flag, `<details>` section, Hide/Unhide buttons | done |
+| 8b | Easy hide for unnamed discovered devices + unclaimed online IPs | Hide button in both tables (dashboard + subnet page); hidden unclaimed IPs stored in AppSettings `hidden_unclaimed_ips`, shown collapsed with Unhide | done |
 | 9 | Config page behind admin password; add/remove subnets | `/config` gated by `AdminAuthState` + `/login` endpoint; add/remove via `DeviceService` | done |
 | 10 | Discovered devices never auto-named | Discovery only sets Mac/IPs, never Name | done |
 | 11 | Devices identified by MAC | `Device.Mac` unique index; discovery upserts by MAC | done |

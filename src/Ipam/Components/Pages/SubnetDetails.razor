@@ -46,7 +46,7 @@ else
     else
     {
         <table class="table">
-            <thead><tr><th>IP</th><th>Create new device</th><th>…or assign to existing</th></tr></thead>
+            <thead><tr><th>IP</th><th>Create new device</th><th>…or assign to existing</th><th></th></tr></thead>
             <tbody>
             @foreach (var ip in model.Unclaimed)
             {
@@ -71,6 +71,7 @@ else
                             <button class="btn small" type="submit">Assign IP</button>
                         </form>
                     </td>
+                    <td><button class="btn small" @onclick="() => HideIp(ip)">Hide</button></td>
                 </tr>
             }
             </tbody>
@@ -97,16 +98,34 @@ else
         <DeviceTable Devices="model.Offline" OnDelete="Delete" OnHide="Hide" />
     }
 
-    <h2>Hidden devices (@model.Hidden.Count)</h2>
+    <h2>Hidden devices (@model.Hidden.Count)@(model.HiddenUnclaimed.Count > 0 ? $" + {model.HiddenUnclaimed.Count} IPs" : "")</h2>
     <details class="details">
-        <summary>Show hidden devices (@model.Hidden.Count)</summary>
-        @if (model.Hidden.Count == 0)
+        <summary>Show hidden devices (@model.Hidden.Count)@(model.HiddenUnclaimed.Count > 0 ? $" + {model.HiddenUnclaimed.Count} IPs" : "")</summary>
+        @if (model.Hidden.Count == 0 && model.HiddenUnclaimed.Count == 0)
         {
             <p class="muted">None.</p>
         }
         else
         {
-            <DeviceTable Devices="model.Hidden" ShowRename="true" ShowUnhide="true" OnRename="Rename" OnDelete="Delete" OnHide="Unhide" />
+            if (model.Hidden.Count > 0)
+            {
+                <DeviceTable Devices="model.Hidden" ShowRename="true" ShowUnhide="true" OnRename="Rename" OnDelete="Delete" OnHide="Unhide" />
+            }
+            if (model.HiddenUnclaimed.Count > 0)
+            {
+                <table class="table">
+                    <thead><tr><th>Hidden discovered IP</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var ip in model.HiddenUnclaimed)
+                    {
+                        <tr>
+                            <td><code>@ip</code></td>
+                            <td><button class="btn small" @onclick="() => UnhideIp(ip)">Unhide</button></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            }
         }
     </details>
 }
@@ -206,6 +225,18 @@ else
     private async Task Unhide(int id)
     {
         try { error = null; await Devices.SetHiddenAsync(id, false); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task HideIp(string ip)
+    {
+        try { error = null; await Devices.SetUnclaimedHiddenAsync(ip, true); await Load(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task UnhideIp(string ip)
+    {
+        try { error = null; await Devices.SetUnclaimedHiddenAsync(ip, false); await Load(); }
         catch (Exception ex) { error = ex.Message; }
     }
 
