@@ -30,10 +30,26 @@ public static class AdminAuth
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Lax,
+            // Secure when the app is reached over HTTPS; plain HTTP on a LAN must keep working.
+            Secure = ctx.Request.IsHttps,
             Expires = DateTimeOffset.UtcNow.AddHours(12)
         });
 
-    public static void SignOut(HttpContext ctx) => ctx.Response.Cookies.Delete(CookieName);
+    public static void SignOut(HttpContext ctx) =>
+        ctx.Response.Cookies.Delete(CookieName, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = ctx.Request.IsHttps
+        });
+
+    /// <summary>
+    /// Runs <paramref name="handler"/> only when the request carries a valid admin cookie,
+    /// otherwise returns 401. The sensitive calls sit in the positive branch of the auth check
+    /// (no early-return bypass on a user-controlled value).
+    /// </summary>
+    public static async Task<IResult> AdminOnly(HttpContext ctx, IpamSettings settings, Func<Task<IResult>> handler) =>
+        IsAuthed(ctx.Request, settings) ? await handler() : Results.Unauthorized();
 }
 
 /// <summary>

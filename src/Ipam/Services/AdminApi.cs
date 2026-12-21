@@ -3,6 +3,8 @@ namespace Ipam.Services;
 /// <summary>
 /// HTTP endpoints: admin login/logout pages (plain HTML form posts) plus a small
 /// cookie-protected JSON API (used by scripts/tests and the "scan now" flow).
+/// Every /admin/api/* handler is wrapped in <see cref="AdminAuth.AdminOnly"/> so the
+/// sensitive calls run only in the positive branch of the auth check.
 /// </summary>
 public static class AdminApi
 {
@@ -46,163 +48,167 @@ public static class AdminApi
             return Results.Redirect("/");
         });
 
-        app.MapPost("/admin/api/subnets", async (HttpContext ctx, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            var body = await ctx.Request.ReadFromJsonAsync<SubnetInput>();
-            if (body == null) return Results.BadRequest(new { error = "Invalid body." });
-            try
+        app.MapPost("/admin/api/subnets", (HttpContext ctx, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
             {
-                using var scope = ctx.RequestServices.CreateScope();
-                var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
-                var subnet = await svc.AddSubnetAsync(body.Name, body.Network);
-                return Results.Ok(new { subnet.Id, subnet.Name, subnet.Network });
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { error = ex.Message });
-            }
-        });
+                var body = await ctx.Request.ReadFromJsonAsync<SubnetInput>();
+                if (body == null) return Results.BadRequest(new { error = "Invalid body." });
+                try
+                {
+                    using var scope = ctx.RequestServices.CreateScope();
+                    var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
+                    var subnet = await svc.AddSubnetAsync(body.Name, body.Network);
+                    return Results.Ok(new { subnet.Id, subnet.Name, subnet.Network });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            }));
 
-        app.MapDelete("/admin/api/subnets/{id:int}", async (HttpContext ctx, int id, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            try
+        app.MapDelete("/admin/api/subnets/{id:int}", (HttpContext ctx, int id, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
             {
-                using var scope = ctx.RequestServices.CreateScope();
-                var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
-                await svc.RemoveSubnetAsync(id);
-                return Results.Ok(new { ok = true });
-            }
-            catch (Exception ex)
-            {
-                return Results.BadRequest(new { error = ex.Message });
-            }
-        });
+                try
+                {
+                    using var scope = ctx.RequestServices.CreateScope();
+                    var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
+                    await svc.RemoveSubnetAsync(id);
+                    return Results.Ok(new { ok = true });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            }));
 
-        app.MapGet("/admin/api/sites", async (HttpContext ctx, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
-            return Results.Ok(await peers.GetSitesAsync());
-        });
-
-        app.MapPost("/admin/api/sites", async (HttpContext ctx, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            var body = await ctx.Request.ReadFromJsonAsync<PeerRequest>();
-            if (body == null) return Results.BadRequest(new { error = "Invalid body." });
-            try
+        app.MapGet("/admin/api/sites", (HttpContext ctx, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
             {
                 var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
-                var site = await peers.AddPeerAsync(body.Name, body.Url, body.Secret);
-                return Results.Ok(site);
-            }
-            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
-        });
+                return Results.Ok(await peers.GetSitesAsync());
+            }));
 
-        app.MapPost("/admin/api/sites/{id:int}/confirm", async (HttpContext ctx, int id, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            try
+        app.MapPost("/admin/api/sites", (HttpContext ctx, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
             {
-                var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
-                await peers.ConfirmPeerAsync(id);
-                return Results.Ok(new { ok = true });
-            }
-            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
-        });
+                var body = await ctx.Request.ReadFromJsonAsync<PeerRequest>();
+                if (body == null) return Results.BadRequest(new { error = "Invalid body." });
+                try
+                {
+                    var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
+                    var site = await peers.AddPeerAsync(body.Name, body.Url, body.Secret);
+                    return Results.Ok(site);
+                }
+                catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+            }));
 
-        app.MapDelete("/admin/api/sites/{id:int}", async (HttpContext ctx, int id, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            try
+        app.MapPost("/admin/api/sites/{id:int}/confirm", (HttpContext ctx, int id, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
             {
-                var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
-                await peers.RemovePeerAsync(id);
-                return Results.Ok(new { ok = true });
-            }
-            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
-        });
+                try
+                {
+                    var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
+                    await peers.ConfirmPeerAsync(id);
+                    return Results.Ok(new { ok = true });
+                }
+                catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+            }));
 
-        // DB-backed settings (edited on the Configuration page); admin_secret is write-only here.
-        app.MapGet("/admin/api/settings", async (HttpContext ctx, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            using var scope = ctx.RequestServices.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<Ipam.Data.IpamDbContext>();
-            var all = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
-                db.AppSettings.Where(a => a.Key != IpamSettings.KAdminSecret));
-            return Results.Ok(all.ToDictionary(a => a.Key, a => a.Value));
-        });
+        app.MapDelete("/admin/api/sites/{id:int}", (HttpContext ctx, int id, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
+            {
+                try
+                {
+                    var peers = ctx.RequestServices.GetRequiredService<PeerSyncService>();
+                    await peers.RemovePeerAsync(id);
+                    return Results.Ok(new { ok = true });
+                }
+                catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+            }));
 
-        app.MapPost("/admin/api/settings", async (HttpContext ctx, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            var body = await ctx.Request.ReadFromJsonAsync<SettingInput>();
-            if (body == null || string.IsNullOrWhiteSpace(body.Key)) return Results.BadRequest(new { error = "Invalid body." });
-            try
+        // DB-backed settings (edited on the Configuration page). Secrets (admin password,
+        // cookie-signing secret) are write-only: never returned by this endpoint.
+        app.MapGet("/admin/api/settings", (HttpContext ctx, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
             {
                 using var scope = ctx.RequestServices.CreateScope();
-                var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
-                await svc.SetSettingAsync(body.Key, body.Value);
-                await svc.ApplyDbSettingsAsync();
-                return Results.Ok(new { ok = true });
-            }
-            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
-        });
+                var db = scope.ServiceProvider.GetRequiredService<Ipam.Data.IpamDbContext>();
+                var all = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+                    db.AppSettings.Where(a => a.Key != IpamSettings.KAdminSecret
+                                           && a.Key != IpamSettings.KAdminPassword));
+                return Results.Ok(all.ToDictionary(a => a.Key, a => a.Value));
+            }));
+
+        app.MapPost("/admin/api/settings", (HttpContext ctx, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
+            {
+                var body = await ctx.Request.ReadFromJsonAsync<SettingInput>();
+                if (body == null || string.IsNullOrWhiteSpace(body.Key)) return Results.BadRequest(new { error = "Invalid body." });
+                if (body.Key is IpamSettings.KAdminSecret or IpamSettings.KAdminPassword)
+                    return Results.BadRequest(new { error = "Secrets are managed on the Configuration page, not via the API." });
+                try
+                {
+                    using var scope = ctx.RequestServices.CreateScope();
+                    var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
+                    await svc.SetSettingAsync(body.Key, body.Value);
+                    await svc.ApplyDbSettingsAsync();
+                    return Results.Ok(new { ok = true });
+                }
+                catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+            }));
 
         // Merge two devices (by MAC) into one multi-MAC device; synced to all peer sites.
-        app.MapPost("/admin/api/devices/merge", async (HttpContext ctx, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            var body = await ctx.Request.ReadFromJsonAsync<MergeInput>();
-            if (body == null) return Results.BadRequest(new { error = "Invalid body." });
-            try
+        app.MapPost("/admin/api/devices/merge", (HttpContext ctx, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
             {
-                var svc = ctx.RequestServices.GetRequiredService<DeviceService>();
-                if (body.Macs != null && body.Macs.Count > 0)
-                    await svc.MergeByMacsAsync(body.MacA, body.Macs);
-                else
-                    await svc.MergeByMacAsync(body.MacA, body.MacB);
-                return Results.Ok(new { ok = true });
-            }
-            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
-        });
+                var body = await ctx.Request.ReadFromJsonAsync<MergeInput>();
+                if (body == null) return Results.BadRequest(new { error = "Invalid body." });
+                try
+                {
+                    var svc = ctx.RequestServices.GetRequiredService<DeviceService>();
+                    if (body.Macs != null && body.Macs.Count > 0)
+                        await svc.MergeByMacsAsync(body.MacA, body.Macs);
+                    else
+                        await svc.MergeByMacAsync(body.MacA, body.MacB);
+                    return Results.Ok(new { ok = true });
+                }
+                catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+            }));
 
         // Split one MAC back out of a merged device; synced to all peer sites.
-        app.MapPost("/admin/api/devices/split", async (HttpContext ctx, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            var body = await ctx.Request.ReadFromJsonAsync<SplitInput>();
-            if (body == null) return Results.BadRequest(new { error = "Invalid body." });
-            try
+        app.MapPost("/admin/api/devices/split", (HttpContext ctx, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
             {
-                var svc = ctx.RequestServices.GetRequiredService<DeviceService>();
-                await svc.SplitByMacAsync(body.Mac);
-                return Results.Ok(new { ok = true });
-            }
-            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
-        });
-
-        app.MapPost("/admin/api/scan", async (HttpContext ctx, IpamSettings settings) =>
-        {
-            if (!AdminAuth.IsAuthed(ctx.Request, settings)) return Results.Unauthorized();
-            var coordinator = ctx.RequestServices.GetRequiredService<DiscoveryCoordinator>();
-            try
-            {
-                await coordinator.RunScanAsync(ctx.RequestAborted);
-                return Results.Ok(new
+                var body = await ctx.Request.ReadFromJsonAsync<SplitInput>();
+                if (body == null) return Results.BadRequest(new { error = "Invalid body." });
+                try
                 {
-                    coordinator.Info.LastScanAt,
-                    coordinator.Info.LastScanMs,
-                    coordinator.Info.LastOnline
-                });
-            }
-            catch (Exception ex)
+                    var svc = ctx.RequestServices.GetRequiredService<DeviceService>();
+                    await svc.SplitByMacAsync(body.Mac);
+                    return Results.Ok(new { ok = true });
+                }
+                catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+            }));
+
+        app.MapPost("/admin/api/scan", (HttpContext ctx, IpamSettings settings) =>
+            AdminAuth.AdminOnly(ctx, settings, async () =>
             {
-                return Results.BadRequest(new { error = ex.Message });
-            }
-        });
+                var coordinator = ctx.RequestServices.GetRequiredService<DiscoveryCoordinator>();
+                try
+                {
+                    await coordinator.RunScanAsync(ctx.RequestAborted);
+                    return Results.Ok(new
+                    {
+                        coordinator.Info.LastScanAt,
+                        coordinator.Info.LastScanMs,
+                        coordinator.Info.LastOnline
+                    });
+                }
+                catch (Exception ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            }));
     }
 }
