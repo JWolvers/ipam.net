@@ -12,7 +12,7 @@
 #   CT_STATIC_IP=192.168.1.50/24 CT_GW=192.168.1.1     (default: DHCP)
 #   ADMIN_PASSWORD=change-me ROOT_PASSWORD=...
 #
-# Creates an UNPRIVILEGED Debian 12 LXC with a bridged NIC (so the container's own
+# Creates an UNPRIVILEGED Debian LXC (13 preferred, 12 fallback) with a bridged NIC (so the container's own
 # /proc/net/arp sees the LAN and MAC auto-discovery works), then installs IPAM as a
 # systemd service from the latest GitHub release binary. No Docker, no capabilities.
 # Inside the container afterwards:  ipam-update  (or: ipam-update --beta)
@@ -94,14 +94,14 @@ if pct status "$CT_ID" >/dev/null 2>&1; then echo "Container CT $CT_ID already e
 # Unprivileged ping inside the container (ping sockets) — widen the host range once.
 sysctl -w net.ipv4.ping_group_range="0 2147483647" >/dev/null
 
-echo "==> Ensuring a Debian 12 container template"
+echo "==> Ensuring a Debian container template (13 preferred, 12 fallback)"
 pveam update >/dev/null 2>&1 || true
-TPL=$(pveam available --section system 2>/dev/null | grep -oE 'debian-12-standard_[^ ]*amd64\.tar\.(zst|gz)' | sort -V | tail -1)
+TPL=$(pveam available --section system 2>/dev/null | grep -oE 'debian-1[23]-standard_[^ ]*amd64\.tar\.(zst|gz)' | sort -V | tail -1)
 if [ -z "$TPL" ]; then
-  TPL="debian-12-standard_12.7-1_amd64.tar.zst"
-  pveam download "$CT_TEMPLATE_STORAGE" "$TPL" || true
+  TPL="debian-13-standard_13.2-1_amd64.tar.zst"
+  pveam download "$CT_TEMPLATE_STORAGE" "$TPL" >/dev/null 2>&1 || TPL="debian-12-standard_12.7-1_amd64.tar.zst"
 fi
-[ -n "$TPL" ] || { echo "Could not find/download a Debian 12 template." >&2; exit 1; }
+[ -n "$TPL" ] || { echo "Could not find/download a Debian template." >&2; exit 1; }
 pveam download "$CT_TEMPLATE_STORAGE" "$TPL" >/dev/null 2>&1 || true
 
 echo "==> Creating unprivileged container CT $CT_ID ($CT_HOSTNAME)"
