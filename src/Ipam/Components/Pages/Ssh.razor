@@ -6,9 +6,13 @@
 
 <PageTitle>SSH terminal</PageTitle>
 
-@if (target == null)
+@if (!loaded)
 {
     <p class="muted">Loading…</p>
+}
+else if (target == null)
+{
+    <p class="muted">Unknown or removed IP address.</p>
 }
 else
 {
@@ -44,6 +48,7 @@ else
     [Parameter] public int IpId { get; set; }
 
     private ConsoleTarget? target;
+    private bool loaded;
     private string username = "";
     private string password = "";
     private string privateKey = "";
@@ -55,6 +60,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         target = await Devices.GetConsoleTargetAsync(IpId, "ssh");
+        loaded = true;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

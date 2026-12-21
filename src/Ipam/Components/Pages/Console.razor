@@ -5,9 +5,13 @@
 
 <PageTitle>VNC console</PageTitle>
 
-@if (target == null)
+@if (!loaded)
 {
     <p class="muted">Loading…</p>
+}
+else if (target == null)
+{
+    <p class="muted">Unknown or removed IP address.</p>
 }
 else
 {
@@ -42,6 +46,7 @@ else
     [Parameter] public int IpId { get; set; }
 
     private ConsoleTarget? target;
+    private bool loaded;
     private string password = "";
     private bool remember;
     private bool connected;
@@ -51,6 +56,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         target = await Devices.GetConsoleTargetAsync(IpId, "vnc");
+        loaded = true;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
