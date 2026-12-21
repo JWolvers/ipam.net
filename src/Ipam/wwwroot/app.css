@@ -75,6 +75,7 @@ body {
 .sidebar a.active .cidr, .sidebar a:hover .cidr { color: #d1d5db; }
 
 .content { flex: 1; min-width: 0; padding: 24px 32px; }
+.content > *:first-child { margin-top: 0; } /* first section sits flush under the toolbar */
 
 .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
 
@@ -328,7 +329,7 @@ code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 12.
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 10px 14px;
-    margin-bottom: 14px;
+    margin: 8px 0 14px;
 }
 
 .details summary { cursor: pointer; font-weight: 600; font-size: 14px; }

@@ -108,44 +108,24 @@ else
     </div>
 }
 
-<h2>Devices</h2>
 @if (model == null) { }
 else if (model.Devices.Count == 0)
 {
+    <h2>Devices</h2>
     <p class="muted">No devices yet. Discovery runs automatically against the configured subnets.</p>
 }
 else
 {
-    <input class="table-search" type="text" @bind="deviceSearch" placeholder="Search name, MAC, vendor, IP, site…" />
-    <div class="table-wrap"><table class="table">
-        <thead><tr>
-            <SortTh Column="name" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Name</SortTh>
-            <SortTh Column="site" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Site</SortTh>
-            <SortTh Column="mac" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">MAC</SortTh>
-            <SortTh Column="vendor" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Vendor</SortTh>
-            <SortTh Column="ips" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">IP addresses</SortTh>
-            <th>Connect</th>
-            <SortTh Column="lastseen" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Last seen</SortTh>
-            <SortTh Column="status" ActiveColumn="@devicesSort.Column" Desc="@devicesSort.Descending" OnSort="c => devicesSort.Toggle(c)">Status</SortTh>
-            <th class="actions-col">Actions</th>
-        </tr></thead>
-        <tbody>
-        @foreach (var d in devicesSort.Apply(FilteredDevices))
-        {
-            <tr>
-                <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)</td>
-                <td>@SitePills(d)</td>
-                <td>@Macs(d)</td>
-                <td>@(d.Vendor ?? "—")</td>
-                <td>@IpChips(d)</td>
-                <td class="actions-col"><div class="actions">@ConnectButtons(d)</div></td>
-                <td>@Fmt(d.LastSeenAt)</td>
-                <td>@StatusBadge(d)</td>
-                <td class="actions-col"><div class="actions"><a class="btn small" href="/device/@d.Mac">Edit</a></div></td>
-            </tr>
-        }
-        </tbody>
-    </table></div>
+    @if (OnlineDevices.Count > 0)
+    {
+        <h2>Online devices (@OnlineDevices.Count)</h2>
+        <DeviceTable Devices="OnlineDevices" OnDelete="Delete" OnHide="Hide" />
+    }
+    @if (OfflineDevices.Count > 0)
+    {
+        <h2>Offline devices (@OfflineDevices.Count)</h2>
+        <DeviceTable Devices="OfflineDevices" OnDelete="Delete" OnHide="Hide" />
+    }
 }
 
 @if (model != null && model.HiddenDevices.Count > 0)
@@ -158,25 +138,15 @@ else
 
 @code {
     private DashboardModel? model;
-    private readonly TableSort<DeviceDto> devicesSort = DeviceSort.Create("name");
     private Dictionary<string, string> rename = new();
     private Dictionary<string, string> claimMac = new();
     private Dictionary<string, string> claimName = new();
     private Dictionary<string, string> claimDev = new();
     private string? error;
-    private string deviceSearch = "";
     private Timer? _timer;
 
-    private IEnumerable<DeviceDto> FilteredDevices =>
-        string.IsNullOrWhiteSpace(deviceSearch)
-            ? model?.Devices ?? Enumerable.Empty<DeviceDto>()
-            : (model?.Devices ?? Enumerable.Empty<DeviceDto>()).Where(d =>
-                (d.Name ?? "").Contains(deviceSearch, StringComparison.OrdinalIgnoreCase)
-                || d.Mac.Contains(deviceSearch, StringComparison.OrdinalIgnoreCase)
-                || (d.Macs ?? new List<string>()).Any(m => m.Contains(deviceSearch, StringComparison.OrdinalIgnoreCase))
-                || (d.Vendor ?? "").Contains(deviceSearch, StringComparison.OrdinalIgnoreCase)
-                || d.IpAddresses.Any(i => i.IpAddress.Contains(deviceSearch, StringComparison.OrdinalIgnoreCase))
-                || (d.SiteNames ?? new List<string>()).Any(s => s.Contains(deviceSearch, StringComparison.OrdinalIgnoreCase)));
+    private List<DeviceDto> OnlineDevices => model?.Devices.Where(d => d.Online).ToList() ?? new();
+    private List<DeviceDto> OfflineDevices => model?.Devices.Where(d => !d.Online).ToList() ?? new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -283,37 +253,6 @@ else
 
     private static MarkupString IpChips(DeviceDto d) => new(string.Join(" ",
         d.IpAddresses.Select(i => $"<span class=\"ipchip {(i.Online ? "online" : "offline")}\">{i.IpAddress}{(i.SiteBaseUrl == "" ? "" : $" ({new Uri(i.SiteBaseUrl).Host})")}</span>")));
-
-    private static MarkupString Macs(DeviceDto d) => new(string.Join("",
-        (d.Macs ?? new List<string> { d.Mac }).Select(m => $"<div><code>{m}</code></div>")));
-
-    private static MarkupString SitePills(DeviceDto d) => new(string.Join(" ",
-        (d.SiteNames ?? new List<string>()).Select(s => $"<span class=\"badge manual\">{s}</span>")));
-
-    private static MarkupString StatusBadge(DeviceDto d) => new(d.Online
-        ? "<span class=\"badge online\">online</span>"
-        : "<span class=\"badge offline\">offline</span>");
-
-    private static MarkupString ConnectButtons(DeviceDto d)
-    {
-        var http = d.IpAddresses.FirstOrDefault(i => i.HttpUrl != null);
-        var vnc = d.IpAddresses.FirstOrDefault(i => i.VncPort != null);
-        var ssh = d.IpAddresses.FirstOrDefault(i => i.SshPort != null);
-        var sb = new System.Text.StringBuilder();
-        if (http != null)
-            sb.Append($"<a class=\"btn small\" href=\"{http.HttpUrl}\" target=\"_blank\" rel=\"noopener\" title=\"Open web interface in a new tab ({http.HttpUrl})\">Web</a>");
-        if (vnc != null)
-        {
-            var t = vnc.SiteBaseUrl == "" ? "" : " target=\"_blank\"";
-            sb.Append($"<a class=\"btn small\" href=\"{vnc.SiteBaseUrl}/console/{vnc.Id}\"{t} title=\"VNC console on {vnc.IpAddress} (port {vnc.VncPort}) — password is asked in the browser, never stored\">VNC</a>");
-        }
-        if (ssh != null)
-        {
-            var t = ssh.SiteBaseUrl == "" ? "" : " target=\"_blank\"";
-            sb.Append($"<a class=\"btn small\" href=\"{ssh.SiteBaseUrl}/ssh/{ssh.Id}\"{t} title=\"SSH terminal on {ssh.IpAddress} (port {ssh.SshPort}) — credentials are asked in the browser, never stored\">SSH</a>");
-        }
-        return new MarkupString(sb.ToString());
-    }
 
     private static string Fmt(DateTime? t) => t.HasValue ? t.Value.ToLocalTime().ToString("g") : "never";
 
