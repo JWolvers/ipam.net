@@ -24,7 +24,7 @@ CT_HOSTNAME="${CT_HOSTNAME:-ipam}"
 CT_CORES="${CT_CORES:-2}"
 CT_MEMORY="${CT_MEMORY:-1024}"
 CT_DISK="${CT_DISK:-8}"
-CT_STORAGE="${CT_STORAGE:-local-lvm}"
+CT_STORAGE="${CT_STORAGE:-}"   # auto-detected below (local-lvm on PVE-ISO installs, local on Debian installs)
 CT_BRIDGE="${CT_BRIDGE:-vmbr0}"
 CT_TEMPLATE_STORAGE="${CT_TEMPLATE_STORAGE:-local}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-change-me}"
@@ -90,6 +90,11 @@ else
 fi
 
 if pct status "$CT_ID" >/dev/null 2>&1; then echo "Container CT $CT_ID already exists." >&2; exit 1; fi
+
+# Auto-detect a usable rootfs storage if not specified.
+if [ -z "$CT_STORAGE" ]; then
+  if pvesm status 2>/dev/null | grep -q '^local-lvm'; then CT_STORAGE=local-lvm; else CT_STORAGE=local; fi
+fi
 
 # Unprivileged ping inside the container (ping sockets) — widen the host range once.
 sysctl -w net.ipv4.ping_group_range="0 2147483647" >/dev/null
