@@ -22,8 +22,17 @@ echo "==> Creating ipam user + directories"
 id ipam >/dev/null 2>&1 || useradd --system --home /opt/ipam --shell /usr/sbin/nologin ipam
 mkdir -p /opt/ipam /var/lib/ipam
 
-echo "==> Downloading latest IPAM release binary (linux-$ARCH)"
-ASSET_URL=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
+echo "==> Downloading IPAM release binary (linux-$ARCH)"
+# IPAM_RELEASE pins a tag (e.g. v1.0.0-beta.4); otherwise newest stable, falling back to newest release.
+if [ -n "${IPAM_RELEASE:-}" ]; then
+  API_URL="https://api.github.com/repos/${REPO}/releases/tags/${IPAM_RELEASE}"
+else
+  API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+  if ! curl -fsSL "$API_URL" -o /tmp/rel.json 2>/dev/null; then
+    API_URL="https://api.github.com/repos/${REPO}/releases"
+  fi
+fi
+ASSET_URL=$(curl -fsSL "$API_URL" \
   | grep -oE '"browser_download_url": *"[^"]*ipam-linux-'"${ARCH}"'"' \
   | cut -d'"' -f4 | head -1 || true)
 

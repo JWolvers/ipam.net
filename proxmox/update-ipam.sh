@@ -18,10 +18,14 @@ apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq
 
 echo "==> Finding newest IPAM release (${BETA:+beta}${BETA:-stable})"
-if [ "$BETA" -eq 1 ]; then
+if [ -n "${IPAM_RELEASE:-}" ]; then
+  API="https://api.github.com/repos/${REPO}/releases/tags/${IPAM_RELEASE}"
+elif [ "$BETA" -eq 1 ]; then
   API="https://api.github.com/repos/${REPO}/releases"
 else
   API="https://api.github.com/repos/${REPO}/releases/latest"
+  # no stable release yet? fall back to the newest release (may be a beta)
+  curl -fsSL "$API" -o /dev/null 2>/dev/null || API="https://api.github.com/repos/${REPO}/releases"
 fi
 ASSET_URL=$(curl -fsSL "$API" | grep -oE '"browser_download_url": *"[^"]*ipam-linux-'"${ARCH}"'"' | cut -d'"' -f4 | head -1 || true)
 [ -n "$ASSET_URL" ] || { echo "No ipam-linux-${ARCH} asset found in release." >&2; exit 1; }
