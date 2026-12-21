@@ -22,7 +22,7 @@ A whiptail dialog asks for the container ID, hostname, bridge/storage, CPU/RAM/d
 DHCP vs. static IP, and the admin password, then shows a summary to confirm.
 (Non-interactive use via env vars also works: `CT_ID=120 ADMIN_PASSWORD=secret CT_STATIC_IP=192.168.1.50/24 CT_GW=192.168.1.1 bash -c "..."`.)
 
-This creates an **unprivileged** Debian 12 LXC with a bridged NIC on `vmbr0` — the container's own
+This creates an **unprivileged** Debian LXC with a bridged NIC on `vmbr0` — the container's own
 ARP table sees the LAN, so MAC auto-discovery works — and installs IPAM as a systemd service from the
 latest GitHub release binary (`proxmox/install-ipam.sh`). No Docker, no capabilities.
 
