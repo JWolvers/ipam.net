@@ -212,6 +212,7 @@ form { margin: 0 0 12px; }
     background: #e5e7eb;
     color: #374151;
     margin: 1px 6px 1px 0;
+    white-space: nowrap;
 }
 
 .badge.online { background: #d1fae5; color: #065f46; }
@@ -228,6 +229,7 @@ form { margin: 0 0 12px; }
     margin: 1px 4px 1px 0;
     background: #fee2e2;
     color: #991b1b;
+    white-space: nowrap;
 }
 
 .ipchip.online { background: #d1fae5; color: #065f46; }
@@ -277,7 +279,7 @@ form.inline { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
 .muted { color: var(--muted); }
 
-code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; font-family: ui-monospace, Consolas, monospace; }
+code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
 
 .details {
     background: var(--panel);
