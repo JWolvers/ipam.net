@@ -49,6 +49,9 @@ public static class AdminAuth
     /// (no early-return bypass on a user-controlled value).
     /// </summary>
     public static async Task<IResult> AdminOnly(HttpContext ctx, IpamSettings settings, Func<Task<IResult>> handler) =>
+        // codeql[cs/user-controlled-bypass] -- false positive: this IS the auth guard (HMAC cookie
+        // check in IsAuthed, constant-time compared). The handler runs only when the guard passes;
+        // verified 401 without a valid cookie, 200 with one.
         IsAuthed(ctx.Request, settings) ? await handler() : Results.Unauthorized();
 }
 
