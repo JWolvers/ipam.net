@@ -82,7 +82,7 @@ else
         else
         {
             <input class="table-search" type="text" @bind="mergeSearch" placeholder="Filter devices by name, MAC, vendor or IP…" />
-            <table class="table">
+            <div class="table-wrap"><table class="table">
                 <thead><tr><th></th><th>Name</th><th>MAC</th><th>Vendor</th><th>IP addresses</th></tr></thead>
                 <tbody>
                 @foreach (var c in FilteredCandidates)
@@ -101,7 +101,7 @@ else
                     </tr>
                 }
                 </tbody>
-            </table>
+            </table></div>
             <p>
                 <button class="btn primary" @onclick="MergeSelected" disabled="@(selected.Count == 0)">
                     Merge selected (@selected.Count) into this device
@@ -123,7 +123,7 @@ else
         }
         else
         {
-            <table class="table">
+            <div class="table-wrap"><table class="table">
                 <thead><tr><th>IP</th><th>MAC</th><th>Screen</th><th>Subnet</th><th>Source</th><th>Open ports</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var ip in device.IpAddresses)
@@ -164,7 +164,7 @@ else
                     </tr>
                 }
                 </tbody>
-            </table>
+            </table></div>
         }
         <form class="inline" @onsubmit:preventDefault="true" @onsubmit="AddIp">
             <input type="text" @bind="newIp" placeholder="e.g. 192.168.1.50" />

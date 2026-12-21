@@ -148,7 +148,7 @@ else
             }
             if (model.HiddenUnclaimed.Count > 0)
             {
-                <table class="table">
+                <div class="table-wrap"><table class="table">
                     <thead><tr><th>Hidden discovered IP</th><th></th></tr></thead>
                     <tbody>
                     @foreach (var ip in model.HiddenUnclaimed)
@@ -159,7 +159,7 @@ else
                         </tr>
                     }
                     </tbody>
-                </table>
+                </table></div>
             }
         }
     </details>

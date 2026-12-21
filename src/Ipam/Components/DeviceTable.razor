@@ -2,7 +2,7 @@
 
 <input class="table-search" type="text" @bind="search" placeholder="Search name, MAC, vendor, IP, site…" />
 
-<table class="table">
+<div class="table-wrap"><table class="table">
     <thead>
         <tr>
             <SortTh Column="name" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">@(ShowRename ? "Assign name" : "Name")</SortTh>
@@ -89,7 +89,7 @@
         </tr>
     }
     </tbody>
-</table>
+</table></div>
 
 @code {
     [Parameter] public List<DeviceDto> Devices { get; set; } = new();

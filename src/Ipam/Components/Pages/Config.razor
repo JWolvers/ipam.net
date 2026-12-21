@@ -32,7 +32,7 @@ else
     }
     else
     {
-        <table class="table">
+        <div class="table-wrap"><table class="table">
             <thead><tr><th>Name</th><th>Network (CIDR)</th><th>Created</th><th></th></tr></thead>
             <tbody>
             @foreach (var s in subnets)
@@ -45,7 +45,7 @@ else
                 </tr>
             }
             </tbody>
-        </table>
+        </table></div>
     }
 
     <h2>Add subnet</h2>
@@ -105,7 +105,7 @@ else
         }
         else
         {
-            <table class="table">
+            <div class="table-wrap"><table class="table">
                 <thead><tr><th>Name</th><th>URL</th><th>Status</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var p in peerList)
@@ -133,7 +133,7 @@ else
                     </tr>
                 }
                 </tbody>
-            </table>
+            </table></div>
         }
 
         <h3>Add site</h3>
