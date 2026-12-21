@@ -27,16 +27,25 @@ sysctl -w net.ipv4.ping_group_range='0 65534' 2>/dev/null || true
 getcap /usr/bin/ping 2>/dev/null | grep -q cap_net_raw || setcap cap_net_raw=ep /usr/bin/ping 2>/dev/null || chmod u+s /usr/bin/ping
 
 echo "==> Finding newest IPAM release (${BETA:+beta}${BETA:-stable})"
+# Resolve to ONE release's API URL first (the /releases list mixes all releases, and grepping
+# the whole list can match an older release's asset), then pick the asset from that release,
+# preferring the tar.gz bundle over legacy bare binaries.
 if [ -n "${IPAM_RELEASE:-}" ]; then
   API="https://api.github.com/repos/${REPO}/releases/tags/${IPAM_RELEASE}"
 elif [ "$BETA" -eq 1 ]; then
-  API="https://api.github.com/repos/${REPO}/releases"
+  TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | grep -oE '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4)
+  API="https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
 else
   API="https://api.github.com/repos/${REPO}/releases/latest"
   # no stable release yet? fall back to the newest release (may be a beta)
-  curl -fsSL "$API" -o /dev/null 2>/dev/null || API="https://api.github.com/repos/${REPO}/releases"
+  if ! curl -fsSL "$API" -o /dev/null 2>/dev/null; then
+    TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | grep -oE '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4)
+    API="https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
+  fi
 fi
-ASSET_URL=$(curl -fsSL "$API" | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'"' | cut -d'"' -f4 | head -1 || true)
+REL_JSON=$(curl -fsSL "$API")
+ASSET_URL=$(echo "$REL_JSON" | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'\.tar\.gz"' | cut -d'"' -f4 | head -1 || true)
+[ -n "$ASSET_URL" ] || ASSET_URL=$(echo "$REL_JSON" | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'"' | cut -d'"' -f4 | head -1 || true)
 [ -n "$ASSET_URL" ] || { echo "No ipam-${RID} asset found in release." >&2; exit 1; }
 
 echo "==> Downloading $ASSET_URL"

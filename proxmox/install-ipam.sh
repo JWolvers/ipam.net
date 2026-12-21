@@ -34,19 +34,22 @@ echo "==> Creating ipam user + directories"
 id ipam >/dev/null 2>&1 || useradd --system --home /opt/ipam --shell /usr/sbin/nologin ipam
 mkdir -p /opt/ipam /var/lib/ipam
 
-echo "==> Downloading IPAM release binary ($RID)"
-# IPAM_RELEASE pins a tag (e.g. v1.0.0-beta.4); otherwise newest stable, falling back to newest release.
+echo "==> Downloading IPAM release bundle ($RID)"
+# IPAM_RELEASE pins a tag (e.g. v1.0.0-beta.6); otherwise newest stable, falling back to the
+# newest release. Resolve to ONE release's API URL first (the /releases list mixes all releases),
+# then pick the asset from it, preferring the tar.gz bundle over legacy bare binaries.
 if [ -n "${IPAM_RELEASE:-}" ]; then
   API_URL="https://api.github.com/repos/${REPO}/releases/tags/${IPAM_RELEASE}"
 else
   API_URL="https://api.github.com/repos/${REPO}/releases/latest"
-  if ! curl -fsSL "$API_URL" -o /tmp/rel.json 2>/dev/null; then
-    API_URL="https://api.github.com/repos/${REPO}/releases"
+  if ! curl -fsSL "$API_URL" -o /dev/null 2>/dev/null; then
+    TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" | grep -oE '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4)
+    API_URL="https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
   fi
 fi
-ASSET_URL=$(curl -fsSL "$API_URL" \
-  | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'"' \
-  | cut -d'"' -f4 | head -1 || true)
+REL_JSON=$(curl -fsSL "$API_URL")
+ASSET_URL=$(echo "$REL_JSON" | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'\.tar\.gz"' | cut -d'"' -f4 | head -1 || true)
+[ -n "$ASSET_URL" ] || ASSET_URL=$(echo "$REL_JSON" | grep -oE '"browser_download_url": *"[^"]*ipam-'"${RID}"'"' | cut -d'"' -f4 | head -1 || true)
 
 if [ -n "$ASSET_URL" ]; then
   curl -fsSL "$ASSET_URL" -o /tmp/ipam-asset
