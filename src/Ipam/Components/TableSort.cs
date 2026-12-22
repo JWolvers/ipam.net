@@ -58,5 +58,5 @@ public static class DeviceSort
     };
 
     public static TableSort<Ipam.Data.DeviceDto> Create(string defaultColumn, bool descending = false) =>
-        new(defaultColumn, c => Keys[c], descending, Keys.Keys);
+        new(defaultColumn, c => Keys[c], descending, new HashSet<string>(Keys.Keys));
 }
