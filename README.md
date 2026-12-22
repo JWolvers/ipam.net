@@ -15,7 +15,9 @@ no root, no capabilities, no Docker. Source: [github.com/JWolvers/ipam.net](http
   sections, matching the dashboard style. Devices can be added manually from any page via the
   toolbar's add-device button.
 - **Devices are identified by MAC address**, with the manufacturer looked up from an embedded
-  IEEE OUI database (works offline). One device can have **several MACs** (merge/split in the UI),
+  IEEE OUI database (all three registries — 24/28/36-bit, longest-prefix match — so e.g.
+  MA-M sub-assignments resolve correctly; works offline, refresh with `scripts/update-oui-db.ps1`).
+  One device can have **several MACs** (merge/split in the UI),
   and IPs stay linked to the MAC they were seen on.
 - **Discovery, fully unprivileged** — ping sweep of all configured subnets + known IPs, MAC
   discovery from the local ARP table, and a TCP port scan of online IPs (configurable port
