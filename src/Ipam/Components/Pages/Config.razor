@@ -201,6 +201,9 @@ else
     private string httpPorts = DeviceService.DefaultHttpPorts;
     private string? error;
     private Timer? _timer;
+    // Last server-side value seen for each editable field, so a periodic reload
+    // only refreshes fields the user hasn't modified since (never wipes typing).
+    private string? _lastSiteName, _lastSiteUrl, _lastScanPorts, _lastVncPorts, _lastSshPorts, _lastHttpPorts, _lastPollInterval, _lastOnlineWindow;
 
     protected override async Task OnInitializedAsync()
     {
@@ -223,14 +226,20 @@ else
         subnets = await Devices.GetSubnetsAsync();
         sites = await Peers.GetSitesAsync();
         var local = sites.First(s => s.IsLocal);
-        localSiteName = local.Name;
-        localSiteUrl = local.BaseUrl;
-        scanPorts = await Devices.GetSettingAsync(DeviceService.ScanPortsKey) ?? DeviceService.DefaultScanPorts;
-        vncPorts = await Devices.GetSettingAsync(DeviceService.VncPortsKey) ?? DeviceService.DefaultVncPorts;
-        sshPorts = await Devices.GetSettingAsync(DeviceService.SshPortsKey) ?? DeviceService.DefaultSshPorts;
-        httpPorts = await Devices.GetSettingAsync(DeviceService.HttpPortsKey) ?? DeviceService.DefaultHttpPorts;
-        pollInterval = await Devices.GetSettingAsync(IpamSettings.KPollInterval) ?? Settings.PollIntervalSeconds.ToString();
-        onlineWindow = await Devices.GetSettingAsync(IpamSettings.KOnlineWindow) ?? Settings.OnlineWindowSeconds.ToString();
+        Sync(ref localSiteName, local.Name, ref _lastSiteName);
+        Sync(ref localSiteUrl, local.BaseUrl, ref _lastSiteUrl);
+        Sync(ref scanPorts, await Devices.GetSettingAsync(DeviceService.ScanPortsKey) ?? DeviceService.DefaultScanPorts, ref _lastScanPorts);
+        Sync(ref vncPorts, await Devices.GetSettingAsync(DeviceService.VncPortsKey) ?? DeviceService.DefaultVncPorts, ref _lastVncPorts);
+        Sync(ref sshPorts, await Devices.GetSettingAsync(DeviceService.SshPortsKey) ?? DeviceService.DefaultSshPorts, ref _lastSshPorts);
+        Sync(ref httpPorts, await Devices.GetSettingAsync(DeviceService.HttpPortsKey) ?? DeviceService.DefaultHttpPorts, ref _lastHttpPorts);
+        Sync(ref pollInterval, await Devices.GetSettingAsync(IpamSettings.KPollInterval) ?? Settings.PollIntervalSeconds.ToString(), ref _lastPollInterval);
+        Sync(ref onlineWindow, await Devices.GetSettingAsync(IpamSettings.KOnlineWindow) ?? Settings.OnlineWindowSeconds.ToString(), ref _lastOnlineWindow);
+    }
+
+    private static void Sync(ref string field, string serverValue, ref string? last)
+    {
+        if (last == null || field == last) field = serverValue; // untouched since last load -> take server value
+        last = serverValue;
     }
 
     private async Task SavePorts()
