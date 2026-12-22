@@ -34,8 +34,8 @@ xterm.js + addon-fit (vendored, MIT), SSH.NET (NuGet, MIT), IEEE OUI data (attri
   group — IPs stay linked to the MAC address, not to the merged device. SubnetId (nullable),
   Source (Discovered/Manual),
   `OwnerDeleted` (denormalized for the partial unique index), LastSeenAt,
-  `OpenPorts` (comma-separated). (VncPassword/VncPort/Thumbnail/ThumbnailAt columns existed
-  until beta.21 and are dropped by a startup migration in beta.22.)
+  `OpenPorts` (comma-separated). Early-beta VNC password/thumbnail columns are not part of
+  the RC schema.
 - `AppSetting` — key/value store for `scan_ports`, `http_ports`, `vnc_ports`, `ssh_ports`.
 - DB-level rule: partial unique index `DeviceIpAddresses(IpAddress) WHERE OwnerDeleted = 0`
   → an IP can never belong to two active devices, even under races.
@@ -66,7 +66,7 @@ xterm.js + addon-fit (vendored, MIT), SSH.NET (NuGet, MIT), IEEE OUI data (attri
 | 17 | Easy install without Docker | Proxmox LXC via `proxmox/ct-ipam.sh` (whiptail GUI), bare-metal via `install/install.sh`; release binaries on GitHub tags | done |
 | 18 | C# / Blazor | Blazor Server, .NET 10 | done |
 | 19 | Show manufacturer from MAC | Embedded IEEE OUI DB → `OuiLookupService`, shown in all device tables + device page | done |
-| 20 | VNC thumbnails of devices running a VNC server | Still removed (a server-side screenshot needs the VNC password on the server, which is unsafe on a passwordless web service): `VncScreenshotService`, `/thumbnail/*`, `/api/vncinfo/*`, `/api/vnc/refresh/*`, `VncPassword`/`Thumbnail`/`ThumbnailAt` columns are gone for good (dropped by a startup migration in beta.22) | removed (beta.22, stays removed) |
+| 20 | VNC thumbnails of devices running a VNC server | Still removed (a server-side screenshot needs the VNC password on the server, which is unsafe on a passwordless web service): `VncScreenshotService`, `/thumbnail/*`, `/api/vncinfo/*`, `/api/vnc/refresh/*`, and the `VncPassword`/`Thumbnail`/`ThumbnailAt` columns are not part of the RC schema | removed |
 | 21 | Live VNC console (noVNC) | Back in beta.24: `/console/{ipId}` with vendored noVNC, server-side `/ws/vnc?ipId=` WebSocket→TCP bridge that only pipes raw RFB bytes and only allows IPs of known non-deleted devices (VNC port = first open port in `vnc_ports`, fallback 5900). The VNC password is typed in the browser and used only there for the RFB handshake (`credentials` option of noVNC) | done (beta.24, bridge kept) |
 | 22 | Per-device VNC password + default VNC password in config | Never stored: no `VncPassword` column, no `vnc_default_password` setting. Password lives only in the browser; "remember me" saves it to that browser's localStorage (`ipam.vnc.<ipId>`) only | done (browser-only, beta.24) |
 | 33 | SSH terminal in the browser (xterm.js), no server-side credential storage | `/ssh/{ipId}` page with vendored xterm.js + fit addon; server-side `/ws/ssh?ipId=` bridge (SSH.NET 2026.0.1): the first WS message is JSON `{username,password,privateKey,cols,rows}` and is used **in-memory for that session only, never persisted**; later text messages `{"resize":{cols,rows}}` resize the pty; binary frames are terminal I/O. SSH port = first open port in `ssh_ports`, fallback 22. "Remember me" stores creds in the browser's localStorage only (`ipam.ssh.<ipId>`) | done (beta.24) |
@@ -130,4 +130,4 @@ bootstrap-only (DB location / listen address). Admin API: `GET/POST /admin/api/s
   online IPs are claimed manually; everything stays unprivileged.
 - Unprivileged ping needs `net.ipv4.ping_group_range` to cover the app user, or a setcap'd `ping`
   binary (automatic fallback in `PingService`).
-- Schema changes are handled by `EnsureCreated` + lightweight `ALTER TABLE` migrations in `Program.cs`.
+- The RC schema is created from the EF Core model by `EnsureCreated`; beta-to-beta database migrations are intentionally not included.

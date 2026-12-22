@@ -48,46 +48,6 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
     db.Database.EnsureCreated();
-    // Lightweight schema upgrades for databases created by older versions.
-    EnsureColumn(db, "Devices", "GroupKey", "TEXT NULL");
-    db.Database.ExecuteSqlRaw(
-        "CREATE INDEX IF NOT EXISTS IX_Devices_GroupKey ON Devices(GroupKey);");
-    EnsureColumn(db, "DeviceIpAddresses", "OpenPorts", "TEXT NULL");
-    db.Database.ExecuteSqlRaw(
-        "CREATE TABLE IF NOT EXISTS AppSettings (" +
-        "Id INTEGER NOT NULL CONSTRAINT PK_AppSettings PRIMARY KEY AUTOINCREMENT, " +
-        "Key TEXT NOT NULL, Value TEXT NOT NULL);");
-    db.Database.ExecuteSqlRaw(
-        "CREATE UNIQUE INDEX IF NOT EXISTS IX_AppSettings_Key ON AppSettings(Key);");
-    // Enforces "one IP on one active device" at the database level. This DB holds only
-    // this site's own data, so this is exactly per-site uniqueness across sites.
-    db.Database.ExecuteSqlRaw(
-        "DROP INDEX IF EXISTS IX_DeviceIpAddresses_Ip_Site_Active;");
-    db.Database.ExecuteSqlRaw(
-        "CREATE UNIQUE INDEX IF NOT EXISTS IX_DeviceIpAddresses_Ip_Active ON DeviceIpAddresses(IpAddress) WHERE OwnerDeleted = 0;");
-    db.Database.ExecuteSqlRaw(
-        "DROP INDEX IF EXISTS IX_Subnets_Network_Site;");
-    db.Database.ExecuteSqlRaw(
-        "CREATE UNIQUE INDEX IF NOT EXISTS IX_Subnets_Network ON Subnets(Network);");
-    // beta.13 briefly tagged rows with SiteId — drop those columns again (SQLite >= 3.35).
-    try { db.Database.ExecuteSqlRaw("ALTER TABLE Subnets DROP COLUMN SiteId;"); } catch { }
-    try { db.Database.ExecuteSqlRaw("ALTER TABLE DeviceIpAddresses DROP COLUMN SiteId;"); } catch { }
-    // VNC feature removed (beta.22) — passwords/thumbnails are not stored anymore.
-    try { db.Database.ExecuteSqlRaw("ALTER TABLE Devices DROP COLUMN VncPassword;"); } catch { }
-    try { db.Database.ExecuteSqlRaw("ALTER TABLE DeviceIpAddresses DROP COLUMN VncPort;"); } catch { }
-    try { db.Database.ExecuteSqlRaw("ALTER TABLE DeviceIpAddresses DROP COLUMN Thumbnail;"); } catch { }
-    try { db.Database.ExecuteSqlRaw("ALTER TABLE DeviceIpAddresses DROP COLUMN ThumbnailAt;"); } catch { }
-
-    // Multi-site: Sites table holds this site's identity (one IsLocal row) plus the peer
-    // sites this instance can query / send updates to. Local devices, IPs and subnets are
-    // NOT tagged with a site — everything in this DB is local by definition.
-    db.Database.ExecuteSqlRaw(
-        "CREATE TABLE IF NOT EXISTS Sites (" +
-        "Id INTEGER NOT NULL CONSTRAINT PK_Sites PRIMARY KEY AUTOINCREMENT, " +
-        "Name TEXT NOT NULL, BaseUrl TEXT NOT NULL, Secret TEXT NOT NULL, " +
-        "IsLocal INTEGER NOT NULL, Status TEXT NOT NULL, CreatedAt TEXT NOT NULL);");
-    db.Database.ExecuteSqlRaw(
-        "CREATE UNIQUE INDEX IF NOT EXISTS IX_Sites_BaseUrl ON Sites(BaseUrl);");
 
     // All runtime settings live in the DB (AppSettings) and are edited on the
     // Configuration page. Env vars only seed initial values / act as overrides.
@@ -286,17 +246,6 @@ app.Map("/ws/ssh", async (HttpContext ctx) =>
 });
 
 app.Run();
-
-#pragma warning disable EF1002 // table/column names are hardcoded constants, not user input
-static void EnsureColumn(IpamDbContext db, string table, string column, string type)
-{
-    var cols = db.Database
-        .SqlQueryRaw<string>($"SELECT name AS Value FROM pragma_table_info('{table}')")
-        .ToList();
-    if (!cols.Contains(column))
-        db.Database.ExecuteSqlRaw($"ALTER TABLE {table} ADD COLUMN {column} {type};");
-}
-#pragma warning restore EF1002
 
 static async Task PumpWsToStream(WebSocket ws, Stream stream, CancellationToken ct)
 {

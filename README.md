@@ -85,6 +85,9 @@ ipam-update            # latest stable release
 ipam-update --beta     # latest beta release
 ```
 
+> **Upgrading from a beta:** the first RC does not include beta-to-beta database migrations.
+> Back up `ipam.db` and use a fresh database unless your beta database already matches the RC schema.
+
 ### Native binary + systemd (any Linux host/VM)
 
 ```bash

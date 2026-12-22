@@ -32,6 +32,9 @@ public class IpamDbContext : DbContext
             .HasIndex(d => d.Mac)
             .IsUnique();
 
+        modelBuilder.Entity<Device>()
+            .HasIndex(d => d.GroupKey);
+
         modelBuilder.Entity<DeviceIpAddress>()
             .HasIndex(i => new { i.DeviceId, i.IpAddress })
             .IsUnique();
@@ -40,6 +43,7 @@ public class IpamDbContext : DbContext
         // site's own data, so this is exactly the per-site uniqueness across sites.
         modelBuilder.Entity<DeviceIpAddress>()
             .HasIndex(i => i.IpAddress)
+            .HasDatabaseName("IX_DeviceIpAddresses_Ip_Active")
             .IsUnique()
             .HasFilter("[OwnerDeleted] = 0");
 
