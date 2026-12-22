@@ -100,7 +100,7 @@ else
                 <input type="text" @bind="localSiteUrl" placeholder="URL reachable by peers, e.g. http://192.168.1.10:8080 or http://[fd00::10]:8080" style="width:380px;" />
                 <button class="btn" type="submit">Save</button>
             </form>
-            <p class="muted">Current: <strong>@local.Name</strong> — <code>@local.BaseUrl</code></p>
+            <p class="muted">Current: <strong>@local.Name</strong> — <code>@local.BaseUrl</code> — version <code>@AppVersion.Current</code></p>
 
             <h3>Connected sites</h3>
             var peerList = sites.Where(s => !s.IsLocal).ToList();
@@ -119,7 +119,11 @@ else
                             <td>@p.Name</td>
                             <td><code>@p.BaseUrl</code></td>
                             <td>
-                                @if (p.Status == Site.StatusConfirmed)
+                                @if (Peers.GetHealth(p.BaseUrl) is { } health)
+                                {
+                                    <span class="badge @(health.Kind == PeerHealthKind.VersionMismatch ? "offline" : "warn")" title="@health.Message">@health.ShortMessage</span>
+                                }
+                                else if (p.Status == Site.StatusConfirmed)
                                 {
                                     <span class="badge online">confirmed</span>
                                 }
@@ -148,7 +152,7 @@ else
                 <input type="password" @bind="peerSecret" placeholder="Shared secret (enter the same on the other site)" style="width:260px;" />
                 <button class="btn primary" type="submit">Connect</button>
             </form>
-            <p class="muted">Both sites must confirm the connection in their own Configuration page before data is exchanged. Each site keeps its own subnets; the same subnet may exist on several sites (an IP is unique per site, not globally). Devices are global by MAC and may have IPs from any site.</p>
+            <p class="muted">Both sites must run exactly the same app version and confirm the connection before data is exchanged. Version mismatches, unreachable sites and other peer errors are shown as warning banners. Each site keeps its own subnets; the same subnet may exist on several sites (an IP is unique per site, not globally). Devices are global by MAC and may have IPs from any site.</p>
         }
     </div>
 

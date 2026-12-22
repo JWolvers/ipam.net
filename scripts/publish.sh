@@ -10,11 +10,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 RIDS="linux-x64 linux-arm64 win-x64 osx-arm64"
+VERSION="${1:-}"
+VERSION_ARGS=()
+if [[ -n "$VERSION" ]]; then
+  VERSION_ARGS=("-p:Version=$VERSION" "-p:InformationalVersion=$VERSION")
+fi
 mkdir -p artifacts
 for rid in $RIDS; do
   echo "==> publishing $rid"
   dotnet publish src/Ipam/Ipam.csproj -c Release -r "$rid" --self-contained true \
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+    "${VERSION_ARGS[@]}" \
     -o "artifacts/$rid"
   (cd "artifacts/$rid" && tar --exclude='*.pdb' -czf "../ipam-$rid.tar.gz" .)
 done

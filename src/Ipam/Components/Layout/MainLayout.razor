@@ -3,6 +3,7 @@
 @inject DiscoveryCoordinator Discovery
 @inject IpamSettings Settings
 @inject DeviceService Devices
+@inject PeerSyncService Peers
 @implements IDisposable
 
 <div class="mobile-note">This site is designed for desktop — on a small screen some features may be cramped.</div>
@@ -15,6 +16,21 @@
             <button class="btn icon" @onclick="() => showAdd = true" title="Add device manually"><i class="bx bx-plus"></i></button>
             @Ui.Actions
         </header>
+        @{
+            var peerWarnings = Peers.GetHealthWarnings();
+        }
+        @if (peerWarnings.Count > 0)
+        {
+            <div class="peer-banners" role="alert">
+                @foreach (var warning in peerWarnings)
+                {
+                    <div class="alert @(warning.Kind == PeerHealthKind.VersionMismatch ? "" : "warning")">
+                        <strong>@warning.SiteName</strong>: @warning.Message
+                        <button class="btn small" @onclick="() => Peers.ClearHealth(warning.SiteUrl)">Dismiss</button>
+                    </div>
+                }
+            </div>
+        }
         <main class="content">
             @Body
         </main>
@@ -59,6 +75,7 @@
 
 @code {
     private Timer? _timer;
+    private Timer? _peerTimer;
     private bool showAdd;
     private string newMac = "";
     private string newName = "";
@@ -68,11 +85,26 @@
     protected override void OnInitialized()
     {
         Ui.Changed += OnUiChanged;
+        Peers.HealthChanged += OnPeerHealthChanged;
+        _ = RefreshPeerHealthAsync();
         // refresh the status bar (last scan info) periodically
         _timer = new Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        _peerTimer = new Timer(async _ => await InvokeAsync(RefreshPeerHealthAsync), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
+    private async Task RefreshPeerHealthAsync()
+    {
+        try
+        {
+            await Peers.RefreshHealthAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch { }
     }
 
     private void OnUiChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnPeerHealthChanged() => InvokeAsync(StateHasChanged);
 
     private async Task AddDevice()
     {
@@ -91,6 +123,8 @@
     public void Dispose()
     {
         Ui.Changed -= OnUiChanged;
+        Peers.HealthChanged -= OnPeerHealthChanged;
         _timer?.Dispose();
+        _peerTimer?.Dispose();
     }
 }

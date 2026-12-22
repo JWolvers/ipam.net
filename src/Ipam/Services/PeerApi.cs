@@ -17,8 +17,9 @@ public static class PeerApi
         app.MapPost("/api/peer/request", async (HttpContext ctx) =>
         {
             var req = await ctx.Request.ReadFromJsonAsync<PeerRequest>();
-            if (req == null || string.IsNullOrWhiteSpace(req.Url) || string.IsNullOrWhiteSpace(req.Secret))
-                return Results.BadRequest(new { error = "name, url and secret are required" });
+            if (req == null || string.IsNullOrWhiteSpace(req.Url) || string.IsNullOrWhiteSpace(req.Secret) || string.IsNullOrWhiteSpace(req.Version))
+                return Results.BadRequest(new { error = "name, url, secret and version are required" });
+            if (!AppVersion.Matches(req.Version)) return VersionMismatch(req.Version);
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
             var url = PeerSyncService.NormalizeUrl(req.Url);
@@ -44,21 +45,23 @@ public static class PeerApi
             {
                 return Results.Unauthorized();
             }
-            return Results.Ok(new { name = local.Name, url = PeerSyncService.NormalizeUrl(local.BaseUrl) });
+            return Results.Ok(new PeerHandshakeResponse(local.Name, PeerSyncService.NormalizeUrl(local.BaseUrl), AppVersion.Current));
         });
 
         // The confirming side tells the initiator "accepted"; if url+key match a row, confirm it.
         app.MapPost("/api/peer/accept", async (HttpContext ctx) =>
         {
             var req = await ctx.Request.ReadFromJsonAsync<PeerAccept>();
-            if (req == null) return Results.BadRequest();
+            if (req == null || string.IsNullOrWhiteSpace(req.Version)) return Results.BadRequest();
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
             var peer = await db.Sites.FirstOrDefaultAsync(s => s.BaseUrl == PeerSyncService.NormalizeUrl(req.Url));
             if (peer == null || peer.Secret != req.Key) return Results.Unauthorized();
+            if (!AppVersion.Matches(req.Version)) return VersionMismatch(req.Version);
             peer.Status = Site.StatusConfirmed;
             await db.SaveChangesAsync();
-            return Results.Ok(new { ok = true });
+            var local = await db.Sites.FirstAsync(s => s.IsLocal);
+            return Results.Ok(new PeerHandshakeResponse(local.Name, PeerSyncService.NormalizeUrl(local.BaseUrl), AppVersion.Current));
         });
 
         // Full snapshot for the merged UI. Peer-key auth required.
@@ -66,7 +69,7 @@ public static class PeerApi
         {
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            if (AuthenticatePeer(ctx.Request, db) is { } authError) return authError;
             var local = await db.Sites.FirstAsync(s => s.IsLocal);
             var settings = scope.ServiceProvider.GetRequiredService<IpamSettings>();
             var subnets = await db.Subnets.AsNoTracking()
@@ -106,7 +109,7 @@ public static class PeerApi
                 .Where(ip => subnets.Any(s => IpNet.Contains(s.Network, ip)) && !owned.Contains(ip) && !hiddenSet.Contains(ip))
                 .OrderBy(IpNet.ToUint)
                 .ToList();
-            return Results.Ok(new PeerSnapshot(local.Name, PeerSyncService.NormalizeUrl(local.BaseUrl), subnets, devDtos, unclaimed));
+            return Results.Ok(new PeerSnapshot(local.Name, PeerSyncService.NormalizeUrl(local.BaseUrl), AppVersion.Current, subnets, devDtos, unclaimed));
         });
 
         // Remote edit fan-out endpoints: apply locally if we have the device/IP.
@@ -114,7 +117,7 @@ public static class PeerApi
         {
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            if (AuthenticatePeer(ctx.Request, db) is { } authError) return authError;
             var req = await ctx.Request.ReadFromJsonAsync<PeerDeviceUpdate>();
             if (req == null) return Results.BadRequest();
             var dev = await db.Devices.Include(d => d.IpAddresses).FirstOrDefaultAsync(d => d.Mac == req.Mac && !d.IsDeleted);
@@ -129,7 +132,7 @@ public static class PeerApi
         {
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            if (AuthenticatePeer(ctx.Request, db) is { } authError) return authError;
             var req = await ctx.Request.ReadFromJsonAsync<PeerMacOnly>();
             if (req == null) return Results.BadRequest();
             var settings = scope.ServiceProvider.GetRequiredService<IpamSettings>();
@@ -149,7 +152,7 @@ public static class PeerApi
         {
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            if (AuthenticatePeer(ctx.Request, db) is { } authError) return authError;
             var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
             var req = await ctx.Request.ReadFromJsonAsync<PeerIpChange>();
             if (req == null) return Results.BadRequest();
@@ -163,7 +166,7 @@ public static class PeerApi
         {
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            if (AuthenticatePeer(ctx.Request, db) is { } authError) return authError;
             var req = await ctx.Request.ReadFromJsonAsync<PeerIpOnly>();
             if (req == null) return Results.BadRequest();
             var row = await db.DeviceIpAddresses.FirstOrDefaultAsync(i => i.IpAddress == req.Ip && !i.OwnerDeleted);
@@ -178,7 +181,7 @@ public static class PeerApi
         {
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            if (AuthenticatePeer(ctx.Request, db) is { } authError) return authError;
             var req = await ctx.Request.ReadFromJsonAsync<PeerMerge>();
             if (req == null || string.IsNullOrWhiteSpace(req.GroupKey) || req.Macs == null || req.Macs.Count == 0)
                 return Results.BadRequest();
@@ -197,7 +200,7 @@ public static class PeerApi
         {
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            if (AuthenticatePeer(ctx.Request, db) is { } authError) return authError;
             var req = await ctx.Request.ReadFromJsonAsync<PeerUnclaimedHide>();
             if (req == null) return Results.BadRequest();
             var svc = scope.ServiceProvider.GetRequiredService<DeviceService>();
@@ -210,7 +213,7 @@ public static class PeerApi
         {
             using var scope = ctx.RequestServices.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IpamDbContext>();
-            if (!PeerSyncService.IsPeerAuthed(ctx.Request, db)) return Results.Unauthorized();
+            if (AuthenticatePeer(ctx.Request, db) is { } authError) return authError;
             var req = await ctx.Request.ReadFromJsonAsync<PeerSplit>();
             if (req == null) return Results.BadRequest();
             var row = await db.Devices.FirstOrDefaultAsync(d => d.Mac == req.Mac);
@@ -221,6 +224,18 @@ public static class PeerApi
             return Results.Ok(new { applied = true });
         });
     }
+
+    private static IResult? AuthenticatePeer(HttpRequest req, IpamDbContext db)
+    {
+        if (!PeerSyncService.IsPeerAuthed(req, db)) return Results.Unauthorized();
+        var version = req.Headers[PeerSyncService.PeerVersionHeader].ToString();
+        return AppVersion.Matches(version) ? null : VersionMismatch(version);
+    }
+
+    private static IResult VersionMismatch(string? peerVersion) =>
+        Results.Json(
+            new PeerErrorResponse(AppVersion.MismatchMessage(peerVersion), AppVersion.Current, peerVersion),
+            statusCode: StatusCodes.Status409Conflict);
 
     public record PeerMacOnly(string Mac);
     public record PeerIpOnly(string Ip);

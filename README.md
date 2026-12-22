@@ -139,9 +139,13 @@ network; the web UI merges everything:
 - connecting: on site A, Configuration → "Add site" with B's URL (`http://10.0.0.5:8080` or IPv6
   `http://[fd00::10]:8080`) and a shared secret; on site B the incoming connection shows as
   *pending* → "Confirm" — **both sides must confirm**,
+- both sites must run **exactly the same app version**; version checks protect the handshake and
+  every peer API call, and mismatches, unreachable sites and other peer errors appear as
+  dismissible warning banners,
 - remote devices/IPs show a site pill; their console and Web links open the owning site's page,
 - peer traffic is authenticated with the per-pair shared secret (`X-Ipam-Peer-Url` +
-  `X-Ipam-Peer-Key` headers) — only confirmed peers can exchange data.
+  `X-Ipam-Peer-Key` headers) and version (`X-Ipam-Peer-Version`) — only confirmed peers running
+  the same version can exchange data.
 
 ## HTTP API
 
@@ -165,7 +169,8 @@ non-deleted devices):
 
 Push a version tag and GitHub Actions (`.github/workflows/release.yml`) builds the
 self-contained single-file bundles and attaches them to a GitHub release — these are what the
-installers download:
+installers download. The tag (without `v`) is stamped into each binary's informational version,
+which is the version peers compare:
 
 ```bash
 git tag v1.0.0 && git push origin v1.0.0               # stable release with binaries

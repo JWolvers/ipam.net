@@ -1,7 +1,8 @@
 name: release
 
-# On every version tag (stable v*.*.* or beta v*.*.*-*) this builds the self-contained
-# single-file binaries and attaches them to a GitHub release. The Proxmox LXC installer
+# On every version tag (stable v*.*.* or prerelease v*.*.*-*) this builds the self-contained
+# single-file binaries, stamps the tag into the app version used for peer compatibility,
+# and attaches them to a GitHub release. The Proxmox LXC installer
 # (proxmox/install-ipam.sh) and `ipam-update` download these assets.
 #
 #   git tag v1.0.0-beta.1 && git push origin v1.0.0-beta.1
@@ -31,7 +32,7 @@ jobs:
       - name: Build self-contained single-file binaries
         run: |
           chmod +x scripts/publish.sh
-          ./scripts/publish.sh
+          ./scripts/publish.sh "${GITHUB_REF_NAME#v}"
 
       - name: Collect release assets
         run: |

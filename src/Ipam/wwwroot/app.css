@@ -320,6 +320,16 @@ form.inline { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     font-size: 14px;
 }
 
+.alert.warning {
+    background: #fef3c7;
+    color: #92400e;
+    border-color: #fde68a;
+}
+
+.peer-banners { padding: 12px 32px 0; }
+.peer-banners .alert { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.peer-banners .alert .btn { margin-left: auto; flex-shrink: 0; }
+
 .muted { color: var(--muted); }
 
 code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
