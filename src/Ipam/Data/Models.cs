@@ -73,4 +73,7 @@ public class DeviceIpAddress
     public DateTime? LastSeenAt { get; set; }
     // Comma-separated list of open TCP ports found by the port scanner (e.g. "22,80,443,5900")
     public string? OpenPorts { get; set; }
+    // Reverse-DNS (PTR) hostname detected for this IP during the last scan.
+    // Display hint only — never used to name devices automatically.
+    public string? Hostname { get; set; }
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Text.Json;
 using Ipam.Data;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,7 @@ public class ScanInfo
 public class DiscoveryCoordinator
 {
     public const string LastOnlineKey = "last_online_ips";
+    public const string LastHostnamesKey = "last_hostnames"; // JSON { ip: hostname } from the last scan (PTR)
     public const string LastScanAtKey = "last_scan_at";
     public const string LastScanMsKey = "last_scan_ms";
     public const string LastScanOnlineKey = "last_scan_online";
@@ -130,6 +132,36 @@ public class DiscoveryCoordinator
                 await Task.WhenAll(scanTasks);
             }
 
+            // Reverse-DNS (PTR) hostnames for online in-subnet IPs — a display hint only,
+            // never used to name devices automatically. Best effort, 1.5 s timeout each.
+            var hostnames = new Dictionary<string, string>();
+            var ptrTargets = online.Where(ip => subnets.Any(s => IpNet.Contains(s.Network, ip))).Take(256).ToList();
+            using (var ptrSem = new SemaphoreSlim(16))
+            {
+                var ptrTasks = ptrTargets.Select(async ip =>
+                {
+                    await ptrSem.WaitAsync(ct);
+                    try
+                    {
+                        var lookup = Dns.GetHostEntryAsync(ip);
+                        var done = await Task.WhenAny(lookup, Task.Delay(1500, ct));
+                        if (done == lookup && lookup.IsCompletedSuccessfully)
+                        {
+                            var host = lookup.Result.HostName.TrimEnd('.');
+                            if (!string.IsNullOrWhiteSpace(host) && host != ip)
+                            {
+                                lock (hostnames) hostnames[ip] = host;
+                                foreach (var row in ipRows.Where(r => r.IpAddress == ip && !r.OwnerDeleted))
+                                    row.Hostname = host;
+                            }
+                        }
+                    }
+                    catch { }
+                    finally { ptrSem.Release(); }
+                });
+                await Task.WhenAll(ptrTasks);
+            }
+
             await db.SaveChangesAsync(ct);
 
             // Persist the online set so the UI can show unclaimed online IPs per subnet.
@@ -139,6 +171,7 @@ public class DiscoveryCoordinator
                 db.AppSettings.Add(new AppSetting { Key = LastOnlineKey, Value = onlineJson });
             else
                 onlineSetting.Value = onlineJson;
+            await SetSettingAsync(db, LastHostnamesKey, JsonSerializer.Serialize(hostnames), ct);
             await db.SaveChangesAsync(ct);
 
             Info.LastScanAt = now;

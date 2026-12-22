@@ -53,6 +53,7 @@ using (var scope = app.Services.CreateScope())
     db.Database.ExecuteSqlRaw(
         "CREATE INDEX IF NOT EXISTS IX_Devices_GroupKey ON Devices(GroupKey);");
     EnsureColumn(db, "DeviceIpAddresses", "OpenPorts", "TEXT NULL");
+    EnsureColumn(db, "DeviceIpAddresses", "Hostname", "TEXT NULL");
     db.Database.ExecuteSqlRaw(
         "CREATE TABLE IF NOT EXISTS AppSettings (" +
         "Id INTEGER NOT NULL CONSTRAINT PK_AppSettings PRIMARY KEY AUTOINCREMENT, " +

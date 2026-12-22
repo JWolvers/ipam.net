@@ -29,6 +29,7 @@ else
         <div class="cards">
             @foreach (var d in FilteredUnnamed.OrderByDescending(d => d.LastSeenAt))
             {
+                var host = d.IpAddresses.Select(i => i.Hostname).FirstOrDefault(h => !string.IsNullOrWhiteSpace(h));
                 <div class="card discovered">
                     <div class="card-title">Unnamed device</div>
                     <div class="card-cidr">
@@ -44,12 +45,20 @@ else
                     </div>
                     <div class="card-chips">@IpChips(d)</div>
                     <div class="muted card-sub">last seen @Fmt(d.LastSeenAt)</div>
+                    @if (host != null)
+                    {
+                        <div class="muted card-sub">detected hostname: @host</div>
+                    }
                     <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => RenameCard(d.Mac)">
                         <input type="text" @bind="rename[d.Mac]" placeholder="name this device" />
                         <button class="btn small primary" type="submit">Save</button>
                     </form>
                     <div class="card-actions">
                         <a class="btn small" href="/device/@d.Mac">Edit</a>
+                        @if (host != null)
+                        {
+                            <button class="btn small" @onclick="() => UseHostname(d.Mac, host)" title="Rename this device to the detected hostname">Use "@host"</button>
+                        }
                         <button class="btn small" @onclick="() => Hide(d.Mac)">Hide</button>
                         <button class="btn small danger" @onclick="() => Delete(d.Mac)" disabled="@d.Online"
                                 title="@(d.Online ? "Device is online — only offline devices can be removed" : "Move to recycle bin")">Remove</button>
@@ -68,7 +77,7 @@ else
             {
                 <div class="card discovered">
                     <div class="card-title"><code class="copy">@u.Ip</code></div>
-                    <div class="card-cidr">online — not assigned to any device @if (u.SiteName != null) { <span class="badge manual">@u.SiteName</span> }</div>
+                    <div class="card-cidr">online — not assigned to any device @if (u.SiteName != null) { <span class="badge manual">@u.SiteName</span> } @if (u.Hostname != null) { <span>· hostname: @u.Hostname</span> }</div>
                     <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(u.Ip)">
                         <input type="text" @bind="claimMac[u.Ip]" placeholder="MAC (required)" />
                         <input type="text" @bind="claimName[u.Ip]" placeholder="Name (optional)" />
@@ -209,7 +218,7 @@ else
         if (model != null)
         {
             claimMac = model.Unclaimed.ToDictionary(u => u.Ip, _ => "");
-            claimName = model.Unclaimed.ToDictionary(u => u.Ip, _ => "");
+            claimName = model.Unclaimed.ToDictionary(u => u.Ip, u => u.Hostname ?? ""); // prefill with detected hostname (still editable)
             claimDev = model.Unclaimed.ToDictionary(u => u.Ip, _ => "");
             rename = model.Unnamed.ToDictionary(d => d.Mac, d => d.Name ?? "");
             Ui.SetToolbar($"{model.Subnet.Name}  {model.Subnet.Network}",
@@ -277,6 +286,12 @@ else
 
     private Task RenameCard(string mac) =>
         Rename((mac, rename.TryGetValue(mac, out var n) ? n : ""));
+
+    private Task UseHostname(string mac, string host)
+    {
+        rename[mac] = host;
+        return RenameCard(mac);
+    }
 
     private async Task Delete(string mac)
     {

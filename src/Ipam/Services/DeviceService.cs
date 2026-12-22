@@ -74,7 +74,8 @@ public class DeviceService
             string.IsNullOrEmpty(i.OpenPorts) ? null : i.OpenPorts,
             "", null, mac,
             vncPort == 0 ? null : vncPort,
-            sshPort == 0 ? null : sshPort);
+            sshPort == 0 ? null : sshPort,
+            i.Hostname);
     }
 
     /// <summary>Groups MAC rows into logical devices: rows sharing a GroupKey are one device; ungrouped rows stand alone.</summary>
@@ -202,16 +203,26 @@ public class DeviceService
     }
 
     /// <summary>Online IPs inside a subnet that no active device owns (hidden ones excluded).</summary>
-    private async Task<List<string>> GetUnclaimedAsync(List<Subnet> subnets, int? onlySubnetId, HashSet<string> ownedIps)
+    private async Task<List<UnclaimedIpDto>> GetUnclaimedAsync(List<Subnet> subnets, int? onlySubnetId, HashSet<string> ownedIps)
     {
         var online = await GetLastOnlineAsync();
         var hidden = await GetHiddenUnclaimedAsync();
+        var hosts = await GetLastHostnamesAsync();
         return online
             .Where(ip => subnets.Any(s => (onlySubnetId == null || s.Id == onlySubnetId) && IpNet.Contains(s.Network, ip)))
             .Where(ip => !ownedIps.Contains(ip))
             .Where(ip => !hidden.Contains(ip))
             .OrderBy(IpNet.ToUint)
+            .Select(ip => new UnclaimedIpDto(ip, "", null, hosts.TryGetValue(ip, out var h) ? h : null))
             .ToList();
+    }
+
+    private async Task<Dictionary<string, string>> GetLastHostnamesAsync()
+    {
+        var v = await GetSettingAsync(DiscoveryCoordinator.LastHostnamesKey);
+        if (string.IsNullOrWhiteSpace(v)) return new();
+        try { return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(v) ?? new(); }
+        catch { return new(); }
     }
 
     public async Task<DashboardModel> GetDashboardAsync()
@@ -235,8 +246,7 @@ public class DeviceService
             .ToList();
 
         var ownedIps = new HashSet<string>(devices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
-        var unclaimed = (await GetUnclaimedAsync(subnets, null, ownedIps))
-            .Select(ip => new UnclaimedIpDto(ip)).ToList();
+        var unclaimed = await GetUnclaimedAsync(subnets, null, ownedIps);
 
         var stats = new List<SubnetStatDto>();
         foreach (var s in subnets)
@@ -274,8 +284,7 @@ public class DeviceService
 
         var allDevices = await LoadDevices(includeDeleted: false);
         var ownedIps = new HashSet<string>(allDevices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
-        var unclaimed = (await GetUnclaimedAsync(new List<Subnet> { subnet }, subnet.Id, ownedIps))
-            .Select(ip => new UnclaimedIpDto(ip)).ToList();
+        var unclaimed = await GetUnclaimedAsync(new List<Subnet> { subnet }, subnet.Id, ownedIps);
         var hiddenUnclaimed = (await GetHiddenUnclaimedAsync())
             .Where(ip => IpNet.Contains(subnet.Network, ip))
             .OrderBy(IpNet.ToUint)
@@ -903,8 +912,7 @@ public class DeviceService
         var allDevices = await LoadDevices(includeDeleted: false);
         var ownedIps = new HashSet<string>(allDevices.SelectMany(d => d.IpAddresses).Select(i => i.IpAddress));
         var subnets = localSubnet != null ? new List<Subnet> { localSubnet } : new List<Subnet>();
-        var unclaimed = (await GetUnclaimedAsync(subnets, localSubnet?.Id, ownedIps))
-            .Select(ip => new UnclaimedIpDto(ip)).ToList();
+        var unclaimed = await GetUnclaimedAsync(subnets, localSubnet?.Id, ownedIps);
         foreach (var (site, snap) in peers)
         {
             if (snap?.UnclaimedIps == null) continue;

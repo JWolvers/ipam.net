@@ -15,7 +15,8 @@ public record IpDto(
     string? SiteName = null,  // display name of the site that owns this IP row (null = local)
     string? Mac = null,       // MAC of the device row that owns this IP (IPs are linked to the MAC, not the merged device)
     int? VncPort = null,       // detected VNC port (console button only — credentials are never stored server-side)
-    int? SshPort = null);     // detected SSH port (terminal button only — credentials are never stored server-side)
+    int? SshPort = null,       // detected SSH port (terminal button only — credentials are never stored server-side)
+    string? Hostname = null); // detected reverse-DNS hostname (hint only — never auto-assigned as device name)
 
 public record DeviceDto(
     int Id,
@@ -45,7 +46,7 @@ public record SubnetStatDto(
     List<string> Sites); // names of all sites that have this network
 
 /// <summary>An online IP not assigned to any device. SiteBaseUrl "" = local site; otherwise the peer site that discovered it.</summary>
-public record UnclaimedIpDto(string Ip, string SiteBaseUrl = "", string? SiteName = null);
+public record UnclaimedIpDto(string Ip, string SiteBaseUrl = "", string? SiteName = null, string? Hostname = null);
 
 public record DashboardModel(List<DeviceDto> UnnamedDevices, List<UnclaimedIpDto> UnclaimedIps, List<SubnetStatDto> SubnetStats, List<DeviceDto> Devices, List<DeviceDto> HiddenDevices);
 

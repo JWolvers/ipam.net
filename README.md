@@ -20,9 +20,12 @@ no root, no capabilities, no Docker. Source: [github.com/JWolvers/ipam.net](http
   One device can have **several MACs** (merge/split in the UI),
   and IPs stay linked to the MAC they were seen on.
 - **Discovery, fully unprivileged** — ping sweep of all configured subnets + known IPs, MAC
-  discovery from the local ARP table, and a TCP port scan of online IPs (configurable port
-  lists). The scan runs automatically every 30 s; the status bar at the bottom shows the last
-  scan (time, duration, online count) and the interval.
+  discovery from the local ARP table, a TCP port scan of online IPs (configurable port
+  lists), and reverse-DNS (PTR) **hostname detection** for online IPs. The scan runs
+  automatically every 30 s; the status bar at the bottom shows the last scan (time, duration,
+  online count) and the interval. Detected hostnames are shown as a hint on the unnamed/unclaimed
+  cards (with a one-click "Use …" button) — they are **never** assigned automatically and
+  never auto-create devices; naming stays manual.
 - **Automatic reconciliation on every scan** — a device that moved to a new IP is updated (old IP
   removed when still reachable via another IP), an IP now seen on a different MAC is taken
   from the old device even if it's offline, and an offline device left with no IPs is moved to

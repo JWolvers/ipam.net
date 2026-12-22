@@ -166,7 +166,8 @@
     {
         var source = ip.Source == IpSource.Manual ? "manual" : "discovered";
         var ports = ip.OpenPorts != null ? " — open ports: " + ip.OpenPorts : "";
-        return source + ports;
+        var host = ip.Hostname != null ? " — hostname: " + ip.Hostname : "";
+        return source + ports + host;
     }
 
     private static string Fmt(DateTime? t) => t.HasValue ? t.Value.ToLocalTime().ToString("g") : "never";
