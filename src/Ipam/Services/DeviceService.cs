@@ -322,24 +322,41 @@ public class DeviceService
             .OrderBy(s => IpNet.ParseCidr(s.Network).Network).ToList(); // Network is a CIDR — parse before ToUint
 
     /// <summary>Creates a device manually (MAC is the identity and must be unique, also vs. recycle bin).</summary>
-    public async Task<DeviceDto> CreateDeviceAsync(string mac, string? name, string? ip)
+    public async Task<DeviceDto> CreateDeviceAsync(string? mac, string? name, string? ip)
     {
-        mac = IpNet.NormalizeMac(mac); // throws on invalid MAC
-        if (await _db.Devices.AnyAsync(d => d.Mac == mac))
-            throw new InvalidOperationException(
-                $"A device with MAC {mac} already exists (possibly in the recycle bin — restore or purge it there first).");
+        // A device needs a name plus at least a MAC or an IP (all three is fine too).
+        name = name?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+            throw new InvalidOperationException("A device name is required (a device needs a name plus a MAC and/or an IP).");
+        mac = string.IsNullOrWhiteSpace(mac) ? null : IpNet.NormalizeMac(mac); // throws on invalid MAC
+        if (mac == null && string.IsNullOrWhiteSpace(ip))
+            throw new InvalidOperationException("Provide a MAC or an IP address (or both).");
+
+        string key;
+        if (mac != null)
+        {
+            if (await _db.Devices.AnyAsync(d => d.Mac == mac))
+                throw new InvalidOperationException(
+                    $"A device with MAC {mac} already exists (possibly in the recycle bin — restore or purge it there first).");
+            key = mac;
+        }
+        else
+        {
+            // MAC-less device: synthetic unique key ("~…") so all the by-MAC plumbing keeps working
+            key = "~" + Guid.NewGuid().ToString("N")[..12];
+        }
 
         var device = new Device
         {
-            Mac = mac,
-            Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim(),
+            Mac = key,
+            Name = name,
             CreatedAt = DateTime.UtcNow
         };
         _db.Devices.Add(device);
         await _db.SaveChangesAsync();
 
         if (!string.IsNullOrWhiteSpace(ip))
-            await AddIpAsync(device.Id, ip);
+            await AddIpAsync(device.Id, ip.Trim());
 
         return (await GetDeviceAsync(device.Id))!;
     }

@@ -37,7 +37,9 @@ no root, no capabilities, no Docker. Source: [github.com/JWolvers/ipam.net](http
   restricted to IPs of known devices. The VNC password is used only inside your browser for the
   RFB handshake; SSH credentials are used in-memory for the live session only. Neither is ever
   stored on the server — "remember me" keeps them in that browser's localStorage only.
-- **Editing & safety** — rename devices, manually add/remove IPs, hide devices, and remove them
+- **Editing & safety** — rename devices, manually add/remove IPs, hide devices, and remove them.
+  A device needs a name plus at least a MAC or an IP — so you can add a device manually with just
+  a name + IP (no MAC), or claim a discovered IP with just a name; the MAC column shows — for those.
   (only while offline) into a **recycle bin** (restore or purge). An IP can never belong to two
   active devices at once (enforced in the app *and* by a unique DB index).
 - **Multi-site** — run one instance per site and connect them peer-to-peer (no master/slave,

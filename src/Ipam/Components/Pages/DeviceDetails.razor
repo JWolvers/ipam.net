@@ -44,7 +44,7 @@ else
                     @foreach (var m in macs)
                     {
                         <div>
-                            <code class="copy">@m</code>@(Oui.VendorForMac(m) is string v && v != "" ? $" · {v}" : "")
+                            <code class="@(m.StartsWith("~") ? "" : "copy")">@DeviceSort.MacText(m)</code>@(Oui.VendorForMac(m) is string v && v != "" ? $" · {v}" : "")
                             @if (macs.Count > 1 && !device.IsDeleted)
                             {
                                 <button class="btn small" @onclick="() => Split(m)" title="Split this MAC back into its own separate device">Split</button>
@@ -167,7 +167,7 @@ else
                             <td>
                                 @foreach (var m in (c.Macs ?? new List<string> { c.Mac }))
                                 {
-                                    <div><code class="copy">@m</code></div>
+                                    <div><code class="@(m.StartsWith("~") ? "" : "copy")">@DeviceSort.MacText(m)</code></div>
                                 }
                             </td>
                             <td>@(c.Vendor ?? "—")</td>

@@ -59,4 +59,8 @@ public static class DeviceSort
 
     public static TableSort<Ipam.Data.DeviceDto> Create(string defaultColumn, bool descending = false) =>
         new(defaultColumn, c => Keys[c], descending, new HashSet<string>(Keys.Keys));
+
+    /// <summary>Display text for a MAC key — synthetic keys of MAC-less devices ("~…") show as —.</summary>
+    public static string MacText(string? mac) =>
+        string.IsNullOrEmpty(mac) || mac.StartsWith("~") ? "—" : mac;
 }

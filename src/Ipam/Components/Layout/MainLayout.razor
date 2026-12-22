@@ -45,9 +45,10 @@
                 <div class="alert">@addError</div>
             }
             <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="AddDevice">
-                <input type="text" @bind="newMac" placeholder="MAC (required, e.g. AA:BB:CC:DD:EE:FF)" autofocus />
-                <input type="text" @bind="newName" placeholder="Name (optional)" />
+                <input type="text" @bind="newName" placeholder="Name (required)" autofocus />
+                <input type="text" @bind="newMac" placeholder="MAC (optional, e.g. AA:BB:CC:DD:EE:FF)" />
                 <input type="text" @bind="newIp" placeholder="IP (optional)" />
+                <div class="muted" style="font-size:12px;">A device needs a name plus at least a MAC or an IP (all three is fine too).</div>
                 <div class="card-actions">
                     <button class="btn primary" type="submit">Add device</button>
                     <button class="btn" type="button" @onclick="() => showAdd = false">Cancel</button>

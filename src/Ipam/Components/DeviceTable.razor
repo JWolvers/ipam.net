@@ -43,7 +43,7 @@
             <td>
                 @foreach (var m in (d.Macs ?? new List<string> { d.Mac }))
                 {
-                    <div><code class="copy">@m</code></div>
+                    <div><code class="@(m.StartsWith("~") ? "" : "copy")">@DeviceSort.MacText(m)</code></div>
                 }
             </td>
             <td>@(d.Vendor ?? "—")</td>

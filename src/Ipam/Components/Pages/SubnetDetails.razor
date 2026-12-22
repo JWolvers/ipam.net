@@ -35,7 +35,7 @@ else
                     <div class="card-cidr">
                         @foreach (var m in (d.Macs ?? new List<string> { d.Mac }))
                         {
-                            <code class="copy">@m</code><br />
+                            <code class="@(m.StartsWith("~") ? "" : "copy")">@DeviceSort.MacText(m)</code><br />
                         }
                         @(d.Vendor != null ? "· " + d.Vendor : "")
                         @foreach (var s in (d.SiteNames ?? new List<string>()))
@@ -79,8 +79,8 @@ else
                     <div class="card-title"><code class="copy">@u.Ip</code></div>
                     <div class="card-cidr">online — not assigned to any device @if (u.SiteName != null) { <span class="badge manual">@u.SiteName</span> } @if (u.Hostname != null) { <span>· hostname: @u.Hostname</span> }</div>
                     <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(u.Ip)">
-                        <input type="text" @bind="claimMac[u.Ip]" placeholder="MAC (required)" />
-                        <input type="text" @bind="claimName[u.Ip]" placeholder="Name (optional)" />
+                        <input type="text" @bind="claimMac[u.Ip]" placeholder="MAC (optional if name is set)" />
+                        <input type="text" @bind="claimName[u.Ip]" placeholder="Name (required if no MAC)" />
                         <button class="btn small primary" type="submit">Create device</button>
                     </form>
                     <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => AssignIp(u.Ip)">
