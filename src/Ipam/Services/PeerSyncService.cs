@@ -44,10 +44,13 @@ public class PeerSyncService
     private readonly IHttpClientFactory _http;
     private readonly ConcurrentDictionary<string, (DateTime At, PeerSnapshot? Snap)> _cache = new();
 
-    public PeerSyncService(IServiceProvider services, IHttpClientFactory http)
+    private readonly ChangeNotifier _notifier;
+
+    public PeerSyncService(IServiceProvider services, IHttpClientFactory http, ChangeNotifier notifier)
     {
         _services = services;
         _http = http;
+        _notifier = notifier;
     }
 
     /// <summary>Normalizes a site URL: lowercase scheme/host, no trailing slash. IPv6 brackets kept.</summary>
@@ -94,6 +97,7 @@ public class PeerSyncService
         await SetAppSettingAsync(db, IpamSettings.KSiteName, settings.SiteName);
         await SetAppSettingAsync(db, IpamSettings.KSiteUrl, settings.SiteUrl);
         await db.SaveChangesAsync();
+        _notifier.Notify();
     }
 
     private static async Task SetAppSettingAsync(IpamDbContext db, string key, string value)
@@ -135,6 +139,7 @@ public class PeerSyncService
                 new PeerRequest(local.Name, NormalizeUrl(local.BaseUrl), secret));
         }
         catch { /* peer may be offline; it can still confirm later from its settings page */ }
+        _notifier.Notify();
         return peer;
     }
 
@@ -156,6 +161,7 @@ public class PeerSyncService
         }
         catch { /* initiator may already be confirmed or offline; not fatal */ }
         _cache.TryRemove(peer.BaseUrl, out _);
+        _notifier.Notify();
     }
 
     public async Task RemovePeerAsync(int siteId)
@@ -167,6 +173,7 @@ public class PeerSyncService
         db.Sites.Remove(peer);
         await db.SaveChangesAsync();
         _cache.TryRemove(peer.BaseUrl, out _);
+        _notifier.Notify();
     }
 
     /// <summary>Fetches a peer's snapshot (cached briefly). Null when unreachable.</summary>

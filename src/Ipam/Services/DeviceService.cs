@@ -18,14 +18,19 @@ public class DeviceService
     private readonly IpamSettings _settings;
     private readonly OuiLookupService _oui;
     private readonly PeerSyncService _peer;
+    private readonly ChangeNotifier _notifier;
 
-    public DeviceService(IpamDbContext db, IpamSettings settings, OuiLookupService oui, PeerSyncService peer)
+    public DeviceService(IpamDbContext db, IpamSettings settings, OuiLookupService oui, PeerSyncService peer, ChangeNotifier notifier)
     {
         _db = db;
         _settings = settings;
         _oui = oui;
         _peer = peer;
+        _notifier = notifier;
     }
+
+    /// <summary>Raises the change event so open pages re-render immediately.</summary>
+    private void Touch() => _notifier.Notify();
 
     private bool IsOnline(DateTime? lastSeen) =>
         lastSeen.HasValue && DateTime.UtcNow - lastSeen.Value <= TimeSpan.FromSeconds(_settings.OnlineWindowSeconds);
@@ -191,6 +196,7 @@ public class DeviceService
     {
         await SetUnclaimedHiddenLocalAsync(ip, hidden);
         await _peer.FanOutUnclaimedHideAsync(ip, hidden);
+        Touch();
     }
 
     /// <summary>Local-only variant (used by the peer API so the fan-out is not sent back).</summary>
@@ -358,6 +364,7 @@ public class DeviceService
         if (!string.IsNullOrWhiteSpace(ip))
             await AddIpAsync(device.Id, ip.Trim());
 
+        Touch();
         return (await GetDeviceAsync(device.Id))!;
     }
 
@@ -371,6 +378,7 @@ public class DeviceService
             await _peer.FanOutDeviceUpdateAsync(device.Mac, device.Name, null);
         }
         await _db.SaveChangesAsync();
+        Touch();
     }
 
     public async Task<IpDto> AddIpAsync(int deviceId, string ip, int? subnetId = null)
@@ -405,6 +413,7 @@ public class DeviceService
         await _db.SaveChangesAsync();
         await _db.Entry(row).Reference(i => i.Subnet).LoadAsync();
         await _peer.FanOutIpAddAsync(device.Mac, ip);
+        Touch();
         return MapIp(row, await GetPortListsAsync(), device.Mac);
     }
 
@@ -415,6 +424,7 @@ public class DeviceService
         _db.DeviceIpAddresses.Remove(row);
         await _db.SaveChangesAsync();
         await _peer.FanOutIpRemoveAsync(row.IpAddress);
+        Touch();
     }
 
     public async Task SetHiddenAsync(int deviceId, bool hidden)
@@ -424,6 +434,7 @@ public class DeviceService
         device.IsHidden = hidden;
         await _db.SaveChangesAsync();
         await _peer.FanOutDeviceUpdateAsync(device.Mac, null, hidden);
+        Touch();
     }
 
     /// <summary>Moves a device to the recycle bin. Only allowed while the device is offline.</summary>
@@ -444,6 +455,7 @@ public class DeviceService
             await _peer.FanOutDeleteAsync(device.Mac);
         }
         await _db.SaveChangesAsync();
+        Touch();
     }
 
     public async Task RestoreAsync(int deviceId)
@@ -466,6 +478,7 @@ public class DeviceService
                 ip.OwnerDeleted = false;
         }
         await _db.SaveChangesAsync();
+        Touch();
     }
 
     /// <summary>Permanently deletes a device from the recycle bin.</summary>
@@ -479,6 +492,7 @@ public class DeviceService
             _db.Devices.Remove(device);
         }
         await _db.SaveChangesAsync();
+        Touch();
     }
 
     public async Task<Subnet> AddSubnetAsync(string name, string network)
@@ -496,6 +510,7 @@ public class DeviceService
         var subnet = new Subnet { Name = name, Network = network, CreatedAt = DateTime.UtcNow };
         _db.Subnets.Add(subnet);
         await _db.SaveChangesAsync();
+        Touch();
         return subnet;
     }
 
@@ -521,6 +536,7 @@ public class DeviceService
             if (!string.IsNullOrWhiteSpace(_settings.SiteUrl)) local.BaseUrl = PeerSyncService.NormalizeUrl(_settings.SiteUrl);
             await _db.SaveChangesAsync();
         }
+        Touch();
     }
 
     public async Task SetSettingAsync(string key, string? value)
@@ -536,6 +552,7 @@ public class DeviceService
             setting.Value = value ?? "";
         }
         await _db.SaveChangesAsync();
+        Touch();
     }
 
     /// <summary>Removes a subnet. Device IPs are kept (they just lose their subnet association).</summary>
@@ -548,6 +565,7 @@ public class DeviceService
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.SubnetId, (int?)null));
         _db.Subnets.Remove(subnet);
         await _db.SaveChangesAsync();
+        Touch();
     }
 
     // ================= multi-site: MAC-based edits (local apply + fan-out to peers) ==========
@@ -562,6 +580,7 @@ public class DeviceService
         }
         if (members.Count > 0) await _db.SaveChangesAsync();
         else await _peer.FanOutDeviceUpdateAsync(mac, name, null);
+        Touch();
     }
 
     public async Task SetHiddenByMacAsync(string mac, bool hidden)
@@ -574,6 +593,7 @@ public class DeviceService
         }
         if (members.Count > 0) await _db.SaveChangesAsync();
         else await _peer.FanOutDeviceUpdateAsync(mac, null, hidden);
+        Touch();
     }
 
     public async Task DeleteByMacAsync(string mac)
@@ -582,6 +602,7 @@ public class DeviceService
         if (members.Count == 0)
         {
             await _peer.FanOutDeleteAsync(mac);
+            Touch();
             return;
         }
         if (members.SelectMany(d => d.IpAddresses).Any(i => IsOnline(i.LastSeenAt)))
@@ -594,6 +615,7 @@ public class DeviceService
             await _peer.FanOutDeleteAsync(dev.Mac);
         }
         await _db.SaveChangesAsync();
+        Touch();
     }
 
     public async Task AddIpByMacAsync(string mac, string ip)
@@ -604,6 +626,7 @@ public class DeviceService
         else
             // the device lives on a peer site — let that site apply the IP
             await _peer.FanOutIpAddAsync(mac, ip.Trim());
+        Touch();
     }
 
     public async Task RemoveIpByMacAsync(string mac, string ip)
@@ -616,6 +639,7 @@ public class DeviceService
             await _db.SaveChangesAsync();
         }
         await _peer.FanOutIpRemoveAsync(ip);
+        Touch();
     }
 
     /// <summary>
@@ -657,6 +681,7 @@ public class DeviceService
         }
         await _db.SaveChangesAsync();
         await _peer.FanOutMergeAsync(key, allMacs, name);
+        Touch();
     }
 
     /// <summary>All local devices except the one containing excludeMac — the merge picker's options.</summary>
@@ -684,6 +709,7 @@ public class DeviceService
         row.GroupKey = null;
         await _db.SaveChangesAsync();
         await _peer.FanOutSplitAsync(mac, key);
+        Touch();
     }
 
     /// <summary>Local device by MAC, or a merged view of the peer site's device.</summary>

@@ -1,4 +1,6 @@
 @inject DeviceService Devices
+@inject ChangeNotifier Notifier
+@implements IDisposable
 
 <div class="sidebar">
     <div class="brand" title="IPAM.NET"><i class="bx bx-globe"></i> <span class="navlabel">IPAM.NET</span></div>
@@ -32,9 +34,24 @@
 
 @code {
     private List<SubnetStatDto> subnets = new();
+    private Timer? _timer;
+    private static readonly TimeSpan FallbackInterval = TimeSpan.FromSeconds(60);
 
     protected override async Task OnInitializedAsync()
     {
-        subnets = await Devices.GetMergedSubnetListAsync();
+        await Load();
+        Notifier.Changed += OnDataChanged;
+        // fallback reload in case a change notification is ever missed
+        _timer = new Timer(_ => OnDataChanged(), null, FallbackInterval, FallbackInterval);
+    }
+
+    private void OnDataChanged() => _ = InvokeAsync(async () => { await Load(); StateHasChanged(); });
+
+    private async Task Load() => subnets = await Devices.GetMergedSubnetListAsync();
+
+    public void Dispose()
+    {
+        Notifier.Changed -= OnDataChanged;
+        _timer?.Dispose();
     }
 }

@@ -4,6 +4,7 @@
 @inject PeerSyncService Peers
 @inject IpamSettings Settings
 @inject UiState Ui
+@inject ChangeNotifier Notifier
 @implements IDisposable
 
 <PageTitle>Configuration</PageTitle>
@@ -213,12 +214,24 @@ else
         if (authed)
         {
             await Load();
-            _timer = new Timer(async _ =>
-            {
-                try { await InvokeAsync(async () => { await Load(); StateHasChanged(); }); }
-                catch { }
-            }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+            Notifier.Changed += OnDataChanged;
+            // fallback reload in case a change notification is ever missed
+            _timer = new Timer(_ => OnDataChanged(), null, FallbackInterval, FallbackInterval);
         }
+    }
+
+    private static readonly TimeSpan FallbackInterval = TimeSpan.FromSeconds(60);
+    private int _loading;
+
+    private void OnDataChanged() => _ = InvokeAsync(Reload);
+
+    private async Task Reload()
+    {
+        if (Interlocked.Exchange(ref _loading, 1) == 1) return; // a reload is already in flight
+        try { await Load(); }
+        catch { }
+        finally { Interlocked.Exchange(ref _loading, 0); }
+        StateHasChanged();
     }
 
     private async Task Load()
@@ -339,5 +352,9 @@ else
         catch (Exception ex) { error = ex.Message; }
     }
 
-    public void Dispose() => _timer?.Dispose();
+    public void Dispose()
+    {
+        Notifier.Changed -= OnDataChanged;
+        _timer?.Dispose();
+    }
 }

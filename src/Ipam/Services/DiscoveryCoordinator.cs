@@ -32,13 +32,15 @@ public class DiscoveryCoordinator
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly IServiceProvider _services;
     private readonly IpamSettings _settings;
+    private readonly ChangeNotifier _notifier;
 
     public ScanInfo Info { get; } = new();
 
-    public DiscoveryCoordinator(IServiceProvider services, IpamSettings settings)
+    public DiscoveryCoordinator(IServiceProvider services, IpamSettings settings, ChangeNotifier notifier)
     {
         _services = services;
         _settings = settings;
+        _notifier = notifier;
     }
 
     /// <summary>Load the persisted last-scan info so the status bar is correct right after a restart.</summary>
@@ -206,6 +208,8 @@ public class DiscoveryCoordinator
         finally
         {
             _lock.Release();
+            // push the new scan results (and status-bar info) to all open pages immediately
+            _notifier.Notify();
         }
     }
 

@@ -40,6 +40,7 @@ builder.Services.AddSingleton<PortScanService>();
 builder.Services.AddSingleton<DiscoveryCoordinator>();
 builder.Services.AddHostedService<DiscoveryService>();
 builder.Services.AddSingleton<PeerSyncService>();
+builder.Services.AddSingleton<ChangeNotifier>();
 builder.Services.AddHttpClient();
 
 var app = builder.Build();

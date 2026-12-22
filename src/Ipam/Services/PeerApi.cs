@@ -35,6 +35,7 @@ public static class PeerApi
                     CreatedAt = DateTime.UtcNow
                 });
                 await db.SaveChangesAsync();
+                scope.ServiceProvider.GetRequiredService<ChangeNotifier>().Notify();
             }
             else if (peer.Secret == req.Secret && peer.Status == Site.StatusConfirmed)
             {
@@ -58,6 +59,7 @@ public static class PeerApi
             if (peer == null || peer.Secret != req.Key) return Results.Unauthorized();
             peer.Status = Site.StatusConfirmed;
             await db.SaveChangesAsync();
+            scope.ServiceProvider.GetRequiredService<ChangeNotifier>().Notify();
             return Results.Ok(new { ok = true });
         });
 

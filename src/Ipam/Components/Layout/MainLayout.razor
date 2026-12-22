@@ -3,6 +3,7 @@
 @inject DiscoveryCoordinator Discovery
 @inject IpamSettings Settings
 @inject DeviceService Devices
+@inject ChangeNotifier Notifier
 @implements IDisposable
 
 <div class="mobile-note">This site is designed for desktop — on a small screen some features may be cramped.</div>
@@ -69,11 +70,14 @@
     protected override void OnInitialized()
     {
         Ui.Changed += OnUiChanged;
-        // refresh the status bar (last scan info) periodically
-        _timer = new Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        Notifier.Changed += OnDataChanged;
+        // fallback in case a change notification is ever missed
+        _timer = new Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
     }
 
     private void OnUiChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnDataChanged() => InvokeAsync(StateHasChanged);
 
     private async Task AddDevice()
     {
@@ -92,6 +96,7 @@
     public void Dispose()
     {
         Ui.Changed -= OnUiChanged;
+        Notifier.Changed -= OnDataChanged;
         _timer?.Dispose();
     }
 }
