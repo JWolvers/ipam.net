@@ -1,6 +1,7 @@
 @page "/recyclebin"
 @inject DeviceService Devices
 @inject UiState Ui
+@inject IJSRuntime JS
 @implements IDisposable
 
 <PageTitle>Recycle bin</PageTitle>
@@ -23,11 +24,11 @@ else
     <input class="table-search" type="text" @bind="search" placeholder="Search name, MAC, vendor, IP…" />
     <div class="table-wrap"><table class="table">
         <thead><tr>
-            <SortTh Column="name" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Name</SortTh>
-            <SortTh Column="mac" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">MAC</SortTh>
-            <SortTh Column="vendor" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Vendor</SortTh>
-            <SortTh Column="ips" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">IP addresses</SortTh>
-            <SortTh Column="removed" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="c => sort.Toggle(c)">Removed</SortTh>
+            <SortTh Column="name" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="OnSort">Name</SortTh>
+            <SortTh Column="mac" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="OnSort">MAC</SortTh>
+            <SortTh Column="vendor" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="OnSort">Vendor</SortTh>
+            <SortTh Column="ips" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="OnSort">IP addresses</SortTh>
+            <SortTh Column="removed" ActiveColumn="@sort.Column" Desc="@sort.Descending" OnSort="OnSort">Removed</SortTh>
             <th class="actions-col">Actions</th>
         </tr></thead>
         <tbody>
@@ -58,8 +59,37 @@ else
     private List<DeviceDto>? items;
     private string? error;
     private Timer? _timer;
-    private readonly TableSort<DeviceDto> sort = new("removed", c => c == "removed" ? d => d.DeletedAt : DeviceSort.Keys[c], descending: true);
+    private readonly TableSort<DeviceDto> sort = new("removed",
+        c => c == "removed" ? d => d.DeletedAt : DeviceSort.Keys[c],
+        descending: true,
+        validColumns: new HashSet<string>(DeviceSort.Keys.Keys) { "removed" });
     private string search = "";
+    private const string StoreKey = "ipam.sort.recyclebin";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", StoreKey);
+            if (!string.IsNullOrEmpty(saved))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(saved);
+                var col = doc.RootElement.TryGetProperty("column", out var c) ? c.GetString() : null;
+                var desc = doc.RootElement.TryGetProperty("descending", out var d) && d.GetBoolean();
+                sort.Restore(col, desc);
+                StateHasChanged();
+            }
+        }
+        catch { }
+    }
+
+    private void OnSort(string column)
+    {
+        sort.Toggle(column);
+        _ = JS.InvokeVoidAsync("localStorage.setItem", StoreKey,
+            System.Text.Json.JsonSerializer.Serialize(new { column = sort.Column, descending = sort.Descending }));
+    }
 
     private IEnumerable<DeviceDto> Filtered =>
         string.IsNullOrWhiteSpace(search)

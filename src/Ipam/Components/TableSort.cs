@@ -7,21 +7,33 @@ namespace Ipam.Components;
 public class TableSort<T>
 {
     private readonly Func<string, Func<T, IComparable?>> _keys;
+    private readonly ISet<string>? _validColumns;
 
     public string Column { get; private set; }
     public bool Descending { get; private set; }
 
-    public TableSort(string defaultColumn, Func<string, Func<T, IComparable?>> keys, bool descending = false)
+    public TableSort(string defaultColumn, Func<string, Func<T, IComparable?>> keys, bool descending = false, ISet<string>? validColumns = null)
     {
         Column = defaultColumn;
         _keys = keys;
         Descending = descending;
+        _validColumns = validColumns;
     }
 
     public void Toggle(string column)
     {
         if (Column == column) Descending = !Descending;
         else { Column = column; Descending = false; }
+    }
+
+    /// <summary>Restore a persisted sort; ignored when the column is not valid for this table.</summary>
+    public void Restore(string? column, bool descending)
+    {
+        if (column != null && (_validColumns == null || _validColumns.Contains(column)))
+        {
+            Column = column;
+            Descending = descending;
+        }
     }
 
     public IEnumerable<T> Apply(IEnumerable<T> rows)
@@ -46,5 +58,5 @@ public static class DeviceSort
     };
 
     public static TableSort<Ipam.Data.DeviceDto> Create(string defaultColumn, bool descending = false) =>
-        new(defaultColumn, c => Keys[c], descending);
+        new(defaultColumn, c => Keys[c], descending, Keys.Keys);
 }
