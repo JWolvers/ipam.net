@@ -23,7 +23,7 @@
                 <div class="card-cidr">
                     @foreach (var m in (d.Macs ?? new List<string> { d.Mac }))
                     {
-                        <code>@m</code>
+                        <code class="copy">@m</code>
                     }
                     @(d.Vendor != null ? " · " + d.Vendor : "")
                     @foreach (var s in (d.SiteNames ?? new List<string>()))
@@ -46,7 +46,7 @@
         @foreach (var u in model.UnclaimedIps.OrderBy(x => IpNet.ToUint(x.Ip)))
         {
             <div class="card discovered">
-                <div class="card-title"><code>@u.Ip</code></div>
+                <div class="card-title"><code class="copy">@u.Ip</code></div>
                 <div class="card-cidr">online — not assigned to any device @if (u.SiteName != null) { <span class="badge manual">@u.SiteName</span> }</div>
                 <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(u.Ip)">
                     <input type="text" @bind="claimMac[u.Ip]" placeholder="MAC (required)" />

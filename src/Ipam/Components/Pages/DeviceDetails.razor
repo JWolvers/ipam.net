@@ -44,7 +44,7 @@ else
                     @foreach (var m in macs)
                     {
                         <div>
-                            <code>@m</code>@(Oui.VendorForMac(m) is string v && v != "" ? $" · {v}" : "")
+                            <code class="copy">@m</code>@(Oui.VendorForMac(m) is string v && v != "" ? $" · {v}" : "")
                             @if (macs.Count > 1 && !device.IsDeleted)
                             {
                                 <button class="btn small" @onclick="() => Split(m)" title="Split this MAC back into its own separate device">Split</button>
@@ -102,8 +102,8 @@ else
                     @foreach (var ip in device.IpAddresses)
                     {
                         <tr>
-                            <td><code>@ip.IpAddress</code></td>
-                            <td><code>@(ip.Mac ?? "")</code></td>
+                            <td><code class="copy">@ip.IpAddress</code></td>
+                            <td><code class="copy">@(ip.Mac ?? "")</code></td>
                             <td>@(ip.SubnetNetwork ?? "—")</td>
                             <td><span class="badge @(ip.Source == IpSource.Manual ? "manual" : "")">@(ip.Source == IpSource.Manual ? "manual" : "discovered")</span></td>
                             <td>@(ip.OpenPorts ?? "—")</td>
@@ -166,7 +166,7 @@ else
                             <td>
                                 @foreach (var m in (c.Macs ?? new List<string> { c.Mac }))
                                 {
-                                    <div><code>@m</code></div>
+                                    <div><code class="copy">@m</code></div>
                                 }
                             </td>
                             <td>@(c.Vendor ?? "—")</td>

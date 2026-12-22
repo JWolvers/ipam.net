@@ -277,6 +277,11 @@ form { margin: 0 0 12px; }
 
 .ipchip.online { background: #d1fae5; color: #065f46; }
 
+/* Click-to-copy pills: IP chips, site pills, MAC/IP code elements */
+.ipchip, .badge.manual, code.copy { cursor: copy; }
+.ipchip:hover, .badge.manual:hover, code.copy:hover { outline: 1px solid var(--accent); }
+.ipchip.copied, .badge.manual.copied, code.copy.copied { outline: 2px solid var(--accent); background: #dbeafe; }
+
 .btn {
     display: inline-block;
     border: 1px solid var(--border);
