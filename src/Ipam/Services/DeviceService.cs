@@ -309,7 +309,8 @@ public class DeviceService
     }
 
     public async Task<List<Subnet>> GetSubnetsAsync() =>
-        (await _db.Subnets.AsNoTracking().ToListAsync()).OrderBy(s => IpNet.ToUint(s.Network)).ToList();
+        (await _db.Subnets.AsNoTracking().ToListAsync())
+            .OrderBy(s => IpNet.ParseCidr(s.Network).Network).ToList(); // Network is a CIDR — parse before ToUint
 
     /// <summary>Creates a device manually (MAC is the identity and must be unique, also vs. recycle bin).</summary>
     public async Task<DeviceDto> CreateDeviceAsync(string mac, string? name, string? ip)
