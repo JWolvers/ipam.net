@@ -19,7 +19,7 @@
         @foreach (var d in model.UnnamedDevices.OrderByDescending(d => d.LastSeenAt))
         {
             var host = d.IpAddresses.Select(i => i.Hostname).FirstOrDefault(h => !string.IsNullOrWhiteSpace(h));
-            <div class="card discovered">
+            <div class="card discovered" @key="d.Mac">
                 <div class="card-title">Unnamed device</div>
                 <div class="card-cidr">
                     @foreach (var m in (d.Macs ?? new List<string> { d.Mac }))
@@ -54,7 +54,7 @@
         }
         @foreach (var u in model.UnclaimedIps.OrderBy(x => IpNet.ToUint(x.Ip)))
         {
-            <div class="card discovered">
+            <div class="card discovered" @key="u.Ip">
                 <div class="card-title"><code class="copy">@u.Ip</code></div>
                 <div class="card-cidr">online — not assigned to any device @if (u.SiteName != null) { <span class="badge manual">@u.SiteName</span> } @if (u.Hostname != null) { <span>· hostname: @u.Hostname</span> }</div>
                 <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(u.Ip)">
@@ -91,7 +91,7 @@ else
     <div class="cards">
     @foreach (var s in model.SubnetStats)
     {
-        <div class="card" @onclick="() => Open(s)">
+        <div class="card" @key="s.Key" @onclick="() => Open(s)">
             <div class="card-title">@s.Name</div>
             <div class="card-cidr"><code>@s.Network</code></div>
             <div>
@@ -170,10 +170,15 @@ else
     private async Task Load()
     {
         model = await Devices.GetMergedDashboardAsync();
-        rename = model.UnnamedDevices.ToDictionary(d => d.Mac, d => d.Name ?? "");
-        claimMac = model.UnclaimedIps.ToDictionary(u => u.Ip, _ => "");
-        claimName = model.UnclaimedIps.ToDictionary(u => u.Ip, u => u.Hostname ?? ""); // prefill with detected hostname (still editable)
-        claimDev = model.UnclaimedIps.ToDictionary(u => u.Ip, _ => "");
+        // Only seed entries that don't exist yet — never overwrite a field the user is currently editing.
+        foreach (var d in model.UnnamedDevices)
+            if (!rename.ContainsKey(d.Mac)) rename[d.Mac] = d.Name ?? "";
+        foreach (var u in model.UnclaimedIps)
+        {
+            if (!claimMac.ContainsKey(u.Ip)) claimMac[u.Ip] = "";
+            if (!claimName.ContainsKey(u.Ip)) claimName[u.Ip] = u.Hostname ?? ""; // prefill with detected hostname (still editable)
+            if (!claimDev.ContainsKey(u.Ip)) claimDev[u.Ip] = "";
+        }
         Ui.SetToolbar("Dashboard", ToolbarActions);
     }
 

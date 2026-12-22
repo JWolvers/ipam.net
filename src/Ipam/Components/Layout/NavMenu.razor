@@ -11,7 +11,7 @@
 
         @foreach (var s in subnets)
         {
-            <NavLink href="@($"/subnet/n/{s.Key}")" class="navlink" title="@($"{s.Name} ({s.Network})")">
+            <NavLink @key="s.Key" href="@($"/subnet/n/{s.Key}")" class="navlink" title="@($"{s.Name} ({s.Network})")">
                 <i class="bx bx-network-chart"></i>
                 <span class="navlabel">@s.Name<span class="cidr">@s.Network · @string.Join(", ", s.Sites)</span></span>
             </NavLink>

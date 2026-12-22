@@ -30,7 +30,7 @@ else
             @foreach (var d in FilteredUnnamed.OrderByDescending(d => d.LastSeenAt))
             {
                 var host = d.IpAddresses.Select(i => i.Hostname).FirstOrDefault(h => !string.IsNullOrWhiteSpace(h));
-                <div class="card discovered">
+                <div class="card discovered" @key="d.Mac">
                     <div class="card-title">Unnamed device</div>
                     <div class="card-cidr">
                         @foreach (var m in (d.Macs ?? new List<string> { d.Mac }))
@@ -75,7 +75,7 @@ else
         <div class="cards">
             @foreach (var u in FilteredUnclaimed.OrderBy(x => IpNet.ToUint(x.Ip)))
             {
-                <div class="card discovered">
+                <div class="card discovered" @key="u.Ip">
                     <div class="card-title"><code class="copy">@u.Ip</code></div>
                     <div class="card-cidr">online — not assigned to any device @if (u.SiteName != null) { <span class="badge manual">@u.SiteName</span> } @if (u.Hostname != null) { <span>· hostname: @u.Hostname</span> }</div>
                     <form class="card-form" @onsubmit:preventDefault="true" @onsubmit="() => CreateFromIp(u.Ip)">
@@ -141,7 +141,7 @@ else
                     <tbody>
                     @foreach (var ip in model.HiddenUnclaimed)
                     {
-                        <tr>
+                        <tr @key="ip">
                             <td><code class="copy">@ip</code></td>
                             <td class="actions-col"><div class="actions"><button class="btn small" @onclick="() => UnhideIp(ip)">Unhide</button></div></td>
                         </tr>
@@ -217,10 +217,15 @@ else
         model = await Devices.GetMergedSubnetAsync(network);
         if (model != null)
         {
-            claimMac = model.Unclaimed.ToDictionary(u => u.Ip, _ => "");
-            claimName = model.Unclaimed.ToDictionary(u => u.Ip, u => u.Hostname ?? ""); // prefill with detected hostname (still editable)
-            claimDev = model.Unclaimed.ToDictionary(u => u.Ip, _ => "");
-            rename = model.Unnamed.ToDictionary(d => d.Mac, d => d.Name ?? "");
+            // Only seed entries that don't exist yet — never overwrite a field the user is currently editing.
+            foreach (var u in model.Unclaimed)
+            {
+                if (!claimMac.ContainsKey(u.Ip)) claimMac[u.Ip] = "";
+                if (!claimName.ContainsKey(u.Ip)) claimName[u.Ip] = u.Hostname ?? ""; // prefill with detected hostname (still editable)
+                if (!claimDev.ContainsKey(u.Ip)) claimDev[u.Ip] = "";
+            }
+            foreach (var d in model.Unnamed)
+                if (!rename.ContainsKey(d.Mac)) rename[d.Mac] = d.Name ?? "";
             Ui.SetToolbar($"{model.Subnet.Name}  {model.Subnet.Network}",
                 model.LocalSubnetId != null ? ToolbarActions : null, StatusSites);
         }

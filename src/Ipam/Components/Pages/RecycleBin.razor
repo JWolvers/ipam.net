@@ -34,7 +34,7 @@ else
         <tbody>
         @foreach (var d in sort.Apply(Filtered))
         {
-            <tr>
+            <tr @key="d.Id">
                 <td>@(string.IsNullOrWhiteSpace(d.Name) ? "Unnamed" : d.Name)</td>
                 <td>
                     @foreach (var m in (d.Macs ?? new List<string> { d.Mac }))

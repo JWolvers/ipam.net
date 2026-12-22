@@ -37,7 +37,7 @@ else
                 <tbody>
                 @foreach (var s in subnets)
                 {
-                    <tr>
+                    <tr @key="s.Id">
                         <td>@s.Name</td>
                         <td><code>@s.Network</code></td>
                         <td>@s.CreatedAt.ToLocalTime().ToString("g")</td>
@@ -115,7 +115,7 @@ else
                     <tbody>
                     @foreach (var p in peerList)
                     {
-                        <tr>
+                        <tr @key="p.Id">
                             <td>@p.Name</td>
                             <td><code>@p.BaseUrl</code></td>
                             <td>

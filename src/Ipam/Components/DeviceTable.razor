@@ -20,7 +20,7 @@
     <tbody>
     @foreach (var d in sort.Apply(Filtered))
     {
-        <tr>
+        <tr @key="d.Mac">
             <td>
                 @if (ShowRename)
                 {

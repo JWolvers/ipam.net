@@ -101,7 +101,7 @@ else
                     <tbody>
                     @foreach (var ip in device.IpAddresses)
                     {
-                        <tr>
+                        <tr @key="ip.Id">
                             <td><code class="copy">@ip.IpAddress</code></td>
                             <td><code class="copy">@(ip.Mac ?? "")</code></td>
                             <td>@(ip.Hostname ?? "—")</td>
@@ -161,7 +161,7 @@ else
                     <tbody>
                     @foreach (var c in FilteredCandidates)
                     {
-                        <tr>
+                        <tr @key="c.Mac">
                             <td><input type="checkbox" checked="@selected.Contains(c.Mac)" @onchange="e => Toggle(c.Mac, e)" /></td>
                             <td>@(string.IsNullOrWhiteSpace(c.Name) ? "Unnamed" : c.Name)</td>
                             <td>
@@ -200,6 +200,7 @@ else
     private Timer? _timer;
 
     private string? _loadedMac;
+    private string? _nameMac;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -226,7 +227,8 @@ else
         candidates = await Devices.GetMergeCandidatesAsync(Mac);
         if (device != null)
         {
-            name = device.Name ?? "";
+            // Don't clobber the rename input while the user is typing — only seed it when the device changes.
+            if (_nameMac != Mac) { name = device.Name ?? ""; _nameMac = Mac; }
             Ui.SetToolbar(string.IsNullOrWhiteSpace(device.Name) ? $"Unnamed device {device.Mac}" : device.Name,
                 device.IsDeleted ? null : ToolbarActions);
         }
