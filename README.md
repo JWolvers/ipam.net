@@ -115,7 +115,8 @@ dotnet run --project src/Ipam     # needs the .NET 10 SDK; open http://localhost
 
 **All settings live in the database and are edited on the Configuration page** (`/config`,
 admin login): subnets, poll interval, online window, port lists (`scan_ports`, `http_ports`,
-`vnc_ports`, `ssh_ports` — comma lists, ranges like `5900-5905` allowed), the admin password,
+`vnc_ports`, `ssh_ports` — comma lists, ranges like `5900-5905` allowed; the scanner probes the
+union of all four, deduplicated, so list a port only in its category), the admin password,
 this site's name/URL, and the connected peer sites. Changes apply immediately and survive
 restarts.
 

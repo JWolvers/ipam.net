@@ -111,8 +111,21 @@ public class DiscoveryCoordinator
                     .FirstOrDefault();
 
             // Port-scan online device IPs with the configured scan ports.
-            var scanSpec = (await db.AppSettings.FirstOrDefaultAsync(a => a.Key == DeviceService.ScanPortsKey, ct))?.Value;
-            var scanPorts = Ports.Parse(string.IsNullOrWhiteSpace(scanSpec) ? DeviceService.DefaultScanPorts : scanSpec);
+            // Probe the union of ALL port lists (scan + HTTP + VNC + SSH), deduplicated, so a
+            // port only has to be listed in its category list to get scanned.
+            var scanPorts = new List<int>();
+            foreach (var (key, def) in new (string Key, string Def)[]
+            {
+                (DeviceService.ScanPortsKey, DeviceService.DefaultScanPorts),
+                (DeviceService.HttpPortsKey, DeviceService.DefaultHttpPorts),
+                (DeviceService.VncPortsKey, DeviceService.DefaultVncPorts),
+                (DeviceService.SshPortsKey, DeviceService.DefaultSshPorts),
+            })
+            {
+                var spec = (await db.AppSettings.FirstOrDefaultAsync(a => a.Key == key, ct))?.Value;
+                scanPorts.AddRange(Ports.Parse(string.IsNullOrWhiteSpace(spec) ? def : spec));
+            }
+            scanPorts = scanPorts.Distinct().OrderBy(p => p).ToList();
             if (scanPorts.Count > 0)
             {
                 var scanner = scope.ServiceProvider.GetRequiredService<PortScanService>();
