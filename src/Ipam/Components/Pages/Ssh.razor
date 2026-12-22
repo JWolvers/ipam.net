@@ -70,8 +70,15 @@ else
     private string? error;
     private string StoreKey => "ipam.ssh." + IpId;
 
-    protected override async Task OnInitializedAsync()
+    private int _loadedId = -1;
+
+    protected override async Task OnParametersSetAsync()
     {
+        // re-run when navigating terminal -> terminal (same component, different {IpId})
+        if (IpId == _loadedId) return;
+        _loadedId = IpId;
+        connected = false;
+        error = null;
         target = await Devices.GetConsoleTargetAsync(IpId, "ssh");
         loaded = true;
         showLogin = target != null; // open the login popup right away

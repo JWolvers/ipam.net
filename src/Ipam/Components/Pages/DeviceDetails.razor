@@ -198,9 +198,20 @@ else
     private string? error;
     private Timer? _timer;
 
-    protected override async Task OnInitializedAsync()
+    private string? _loadedMac;
+
+    protected override async Task OnParametersSetAsync()
     {
-        await Load();
+        // re-run when navigating device -> device (same component, different {Mac})
+        if (Mac != _loadedMac)
+        {
+            _loadedMac = Mac;
+            await Load();
+        }
+    }
+
+    protected override void OnInitialized()
+    {
         _timer = new Timer(async _ =>
         {
             try { await InvokeAsync(async () => { await Load(); StateHasChanged(); }); }

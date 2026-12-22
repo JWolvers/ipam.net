@@ -181,9 +181,20 @@ else
     private static MarkupString IpChips(DeviceDto d) => new(string.Join(" ",
         d.IpAddresses.Select(i => $"<span class=\"ipchip {(i.Online ? "online" : "offline")}\">{i.IpAddress}{(i.SiteBaseUrl == "" ? "" : $" ({new Uri(i.SiteBaseUrl).Host})")}</span>")));
 
-    protected override async Task OnInitializedAsync()
+    private string? _loadedKey;
+
+    protected override async Task OnParametersSetAsync()
     {
-        await Load();
+        // re-run when navigating subnet -> subnet (same component, different {Key})
+        if (Key != _loadedKey)
+        {
+            _loadedKey = Key;
+            await Load();
+        }
+    }
+
+    protected override void OnInitialized()
+    {
         _timer = new Timer(async _ =>
         {
             try { await InvokeAsync(async () => { await Load(); StateHasChanged(); }); }
