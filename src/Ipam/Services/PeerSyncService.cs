@@ -236,7 +236,9 @@ public class PeerSyncService
                 client.Timeout = PeerHttpTimeout;
                 client.DefaultRequestHeaders.Add(PeerUrlHeader, NormalizeUrl(local.BaseUrl));
                 client.DefaultRequestHeaders.Add(PeerKeyHeader, peer.Secret);
-                await client.PostAsJsonAsync($"{peer.BaseUrl}{path}", body);
+                var response = await client.PostAsJsonAsync($"{peer.BaseUrl}{path}", body);
+                if (response.IsSuccessStatusCode)
+                    _cache.TryRemove(peer.BaseUrl, out _);
             }
             catch { }
         }
